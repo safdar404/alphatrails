@@ -1,8 +1,15 @@
 {
-  "functions": {
-    "api/index.py": { "includeFiles": "backend/**", "maxDuration": 30 }
-  },
-  "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api/index" }
+  "builds": [
+    {
+      "src": "api/index.py",
+      "use": "@vercel/python",
+      "config": { "includeFiles": ["backend/**"], "maxDuration": 30 }
+    }
+  ],
+  "routes": [
+    { "src": "/api/(.*)", "dest": "api/index.py" },
+    { "src": "/docs", "dest": "api/index.py" },
+    { "src": "/openapi.json", "dest": "api/index.py" },
+    { "src": "/", "status": 308, "headers": { "Location": "https://safdar404.github.io/alphatrails/" } }
   ]
 }
