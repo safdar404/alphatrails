@@ -25,12 +25,13 @@ from sqlalchemy import select
 from .config import settings
 from .db import SessionLocal
 from .models import Hazard, Plan, Vehicle
-from .routing import point_at_km
-from .services import plan_eta, reroute_plan
+from .routing import circle, point_at_km
+from .services import _touches_hazards, hazard_dicts, plan_eta, reroute_plan
 
 log = logging.getLogger("terrafleet.tracking")
 MAX_STEP_S = 300  # never jump more than 5 real minutes at once
 DEMO_RESTART_S = 20  # a finished demo run starts again after this many seconds
+MAX_RESTARTS_PER_TICK = 6
 _lock = threading.Lock()
 _last_catch_up = 0.0
 
@@ -99,19 +100,27 @@ def _restart_demo_runs(db) -> None:
     if not settings.demo_loop:
         return
     now = _now()
+    restarted = 0
     for p in db.scalars(select(Plan).where(Plan.status == "completed")).all():
         r = p.route or {}
-        if not r.get("demo_loop") or (now - _ts(r.get("completed_at"), now)).total_seconds() < DEMO_RESTART_S:
+        # on a demo server every run that finished by driving (has completed_at) loops, not only seeded ones
+        if not r.get("demo_loop", True) or (now - _ts(r.get("completed_at"), now)).total_seconds() < DEMO_RESTART_S:
             continue
+        if restarted >= MAX_RESTARTS_PER_TICK:  # keep each request short on serverless hosts
+            break
         busy = db.scalars(select(Plan).where(Plan.vehicle_id == p.vehicle_id, Plan.status == "active")).first()
         if busy:
             continue
         p.status, p.progress_km = "planned", 0.0
         p.route = {k: v for k, v in r.items() if k not in ("completed", "done_km", "completed_at")}
-        try:
-            reroute_plan(db, p)
-        except ValueError:
-            continue
+        hazards, closures = hazard_dicts(db, p.org_id)
+        areas = [shape(h["geometry"]) for h in hazards] + [circle(c["lng"], c["lat"], c["radius_km"]) for c in closures]
+        if r.get("rerouted_at") or _touches_hazards(p, areas):
+            try:
+                reroute_plan(db, p)  # weather changed or the run was re-planned mid-way: plan a fresh road route
+            except ValueError:
+                continue
+        restarted += 1
         p.route = {**p.route, "demo_loop": True, "tick_at": now.isoformat()}
         p.status, p.started_at = "active", now
         v = db.get(Vehicle, p.vehicle_id) if p.vehicle_id else None
