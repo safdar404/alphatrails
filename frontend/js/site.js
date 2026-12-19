@@ -65,6 +65,8 @@
       $('#hubCount').textContent = HUBS.length;
       hubList();
       setPlaces(n.hubs);
+      // content above the target loaded after the browser jumped to #section: line it up again
+      var id = location.hash.slice(1); if (id && /^[a-z]+$/.test(id) && performance.now() < 15000) { var el = document.getElementById(id); if (el) el.scrollIntoView(); }
     }).catch(function () { $('#statsNote').textContent = 'Live figures are unavailable right now.'; });
   }
 
