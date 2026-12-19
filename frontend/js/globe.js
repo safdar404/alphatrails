@@ -31,8 +31,8 @@
   var US_LANES = [['sea', 'sf'], ['sf', 'la'], ['la', 'phx'], ['phx', 'dal'], ['dal', 'hou'], ['hou', 'atl'], ['atl', 'mia'], ['atl', 'dc'], ['dc', 'ny'],
     ['chi', 'ny'], ['chi', 'kc'], ['kc', 'den'], ['den', 'slc'], ['slc', 'sf'], ['dal', 'kc'], ['chi', 'msp'], ['msp', 'sea'], ['den', 'phx'], ['chi', 'atl'], ['la', 'slc']];
 
-  function drawTruck(ctx, x, y, ang, color) {
-    ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+  function drawTruck(ctx, x, y, ang, color, sc) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(ang); if (sc) ctx.scale(sc, sc);
     ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(-6.5, -2.6, 13, 5.2);
     ctx.fillStyle = '#ffffff'; ctx.fillRect(-6, -2.2, 8.4, 4.4);
     ctx.fillStyle = color; ctx.fillRect(2.9, -2.2, 3.4, 4.4);
@@ -68,7 +68,7 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, size, size);
       proj.rotate(rot);
-      var r = size / 2 - (truckMode ? 3 : 6), cx = size / 2;
+      var r = size / 2 - (truckMode ? 3 : 6), cx = size / 2, tsc = Math.max(0.5, Math.min(1, size / 300));
       // atmosphere glow
       var glow = ctx.createRadialGradient(cx, cx, r * 0.9, cx, cx, r * 1.08);
       glow.addColorStop(0, 'rgba(91,192,235,0.35)'); glow.addColorStop(1, 'rgba(91,192,235,0)');
@@ -85,14 +85,14 @@
       // lanes
       lanes.forEach(function (l) {
         var line = { type: 'LineString', coordinates: d3.range(0, 1.0001, 0.02).map(l.interp) };
-        ctx.strokeStyle = COLORS[l.mode]; ctx.globalAlpha = 0.45; ctx.lineWidth = l.mode === 'air' ? 1.1 : 1.5;
+        ctx.strokeStyle = COLORS[l.mode]; ctx.globalAlpha = 0.45; ctx.lineWidth = truckMode ? 0.9 : l.mode === 'air' ? 1.1 : 1.5;
         ctx.setLineDash(l.mode === 'air' ? [3, 4] : l.mode === 'road' ? [6, 3] : []);
         ctx.beginPath(); path(line); ctx.stroke();
         ctx.setLineDash([]); ctx.globalAlpha = 1;
         l.t = (l.t + l.speed * dt) % 1;
         if (truckMode) {
           var tq = l.dir > 0 ? l.t : 1 - l.t, p0 = l.interp(tq), p1 = l.interp(Math.min(1, Math.max(0, tq + 0.01 * l.dir)));
-          if (front(p0[0], p0[1])) { var a0 = proj(p0), a1 = proj(p1); drawTruck(ctx, a0[0], a0[1], Math.atan2(a1[1] - a0[1], a1[0] - a0[0]), '#F26B1D'); }
+          if (front(p0[0], p0[1])) { var a0 = proj(p0), a1 = proj(p1); drawTruck(ctx, a0[0], a0[1], Math.atan2(a1[1] - a0[1], a1[0] - a0[0]), '#F26B1D', tsc); }
           return;
         }
         // moving vehicle with a short trail
@@ -110,8 +110,8 @@
       liveTrucks.forEach(function (t) {
         if (!front(t.lng, t.lat)) return;
         var xy = proj([t.lng, t.lat]), c = t.status === 'delayed' ? '#ffc83d' : '#3ddc84';
-        ctx.fillStyle = c; ctx.globalAlpha = 0.35; ctx.beginPath(); ctx.arc(xy[0], xy[1], 5, 0, 2 * Math.PI); ctx.fill(); ctx.globalAlpha = 1;
-        drawTruck(ctx, xy[0], xy[1], ((t.heading || 0) - 90) * Math.PI / 180, c);
+        ctx.fillStyle = c; ctx.globalAlpha = 0.35; ctx.beginPath(); ctx.arc(xy[0], xy[1], 5 * tsc, 0, 2 * Math.PI); ctx.fill(); ctx.globalAlpha = 1;
+        drawTruck(ctx, xy[0], xy[1], ((t.heading || 0) - 90) * Math.PI / 180, c, tsc);
       });
       // hubs
       Object.keys(hubs).forEach(function (k) {
@@ -128,7 +128,7 @@
 
     function frame(now) {
       var dt = Math.min(0.05, (now - last) / 1000); last = now;
-      if (!dragging) rot[0] = (rot[0] + dt * (truckMode ? 9 : 6)) % 360;
+      if (!dragging) rot[0] = (rot[0] + dt * 6) % 360;
       draw(dt);
       raf = visible ? requestAnimationFrame(frame) : 0;
     }
