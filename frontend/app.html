@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TerraFleet Dispatch Console</title>
+<meta name="description" content="TerraFleet: logistics GIS platform for warehouses, drop points, fleet tracking, weather hazards and route diversions on high-resolution satellite imagery.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23F26B1D'/%3E%3Cpath d='M7 21h12V11H7zM19 14h4l3 4v3h-7z' fill='%23fff'/%3E%3Ccircle cx='11' cy='22' r='2.4' fill='%23081016'/%3E%3Ccircle cx='22' cy='22' r='2.4' fill='%23081016'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="vendor/MarkerCluster.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="map" aria-label="Map"></div>
+
+<!-- Sign in -->
+<section id="login" class="login" hidden>
+  <form id="loginForm" class="login-card" novalidate>
+    <a class="brand big" href="index.html" style="color:inherit;text-decoration:none"><span class="mark" aria-hidden="true"></span><span>TerraFleet</span></a>
+    <h1>Sign in to dispatch</h1>
+    <p class="muted">Track fleets, plan deliveries and route around weather on live satellite imagery.</p>
+    <label>Email<input id="loginEmail" type="email" autocomplete="username" required></label>
+    <label>Password<input id="loginPassword" type="password" autocomplete="current-password" required></label>
+    <p id="loginError" class="form-error" role="alert"></p>
+    <button class="btn primary wide" type="submit">Sign in</button>
+    <div id="demoAccounts" class="demo-accounts"></div>
+    <p class="mode-line"><span id="loginMode"></span> <button type="button" class="link" id="loginSettings">Server settings</button></p>
+  </form>
+</section>
+
+<!-- App shell -->
+<header id="topbar" class="topbar" hidden>
+  <a class="brand" href="index.html" title="Back to website" style="color:inherit;text-decoration:none"><span class="mark" aria-hidden="true"></span><span>TerraFleet</span></a>
+  <div class="search">
+    <input id="globalSearch" type="search" placeholder="Search warehouses, drop points, vehicles, plans" autocomplete="off" aria-label="Search">
+    <div id="searchResults" class="search-results" hidden></div>
+  </div>
+  <span id="modeBadge" class="badge"></span>
+  <span id="clock" class="clock"></span>
+  <div class="user">
+    <button id="userBtn" class="user-btn" aria-haspopup="true" aria-expanded="false"></button>
+    <div id="userMenu" class="menu" hidden>
+      <p id="userInfo"></p>
+      <button data-act="settings">Server settings</button>
+      <button data-act="reset" id="resetDemo">Reset demo data</button>
+      <button data-act="logout">Sign out</button>
+    </div>
+  </div>
+</header>
+
+<nav id="rail" class="rail" hidden aria-label="Main">
+  <a href="#dashboard" data-view="dashboard" title="Dashboard"><svg viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z"/></svg><span>Dashboard</span></a>
+  <a href="#plans" data-view="plans" title="Delivery plans"><svg viewBox="0 0 24 24"><path d="M5 18c4 0 3-6 7-6s3 6 7 6"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="M12 3v6M9 6h6"/></svg><span>Plans</span></a>
+  <a href="#warehouses" data-view="warehouses" title="Warehouses"><svg viewBox="0 0 24 24"><path d="M3 10l9-6 9 6v10H3z"/><path d="M8 20v-6h8v6"/></svg><span>Warehouses</span></a>
+  <a href="#drop-points" data-view="drop-points" title="Drop points"><svg viewBox="0 0 24 24"><path d="M12 21s-7-7.5-7-12a7 7 0 0114 0c0 4.5-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/></svg><span>Drop points</span></a>
+  <a href="#fleet" data-view="fleet" title="Fleet"><svg viewBox="0 0 24 24"><path d="M2 6h12v10H2zM14 9h4l4 4v3h-8z"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Fleet</span></a>
+  <a href="#hazards" data-view="hazards" title="Hazards and closures"><svg viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></svg><span>Hazards</span></a>
+  <a href="#requests" data-view="requests" title="Quote and contact requests" id="navRequests"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/><path d="M8 9h8M8 12h5"/></svg><span>Requests</span></a>
+  <a href="#users" data-view="users" title="Users and roles" id="navUsers"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20c1-4 4-6 7-6s6 2 7 6"/><circle cx="17.5" cy="9" r="2.5"/><path d="M17 14c2.5 0 4.5 2 5 5"/></svg><span>Users</span></a>
+</nav>
+
+<aside id="panel" class="panel" hidden aria-live="polite"></aside>
+<button id="panelToggle" class="panel-toggle" hidden aria-label="Collapse panel" title="Collapse panel">&#8249;</button>
+
+<aside id="summary" class="summary" hidden></aside>
+
+<div id="mapTools" class="map-tools" hidden>
+  <div class="seg" role="group" aria-label="Basemap">
+    <button data-base="satellite" class="on">Satellite</button>
+    <button data-base="hybrid">Labels</button>
+    <button data-base="black">Black</button>
+  </div>
+  <details class="layers">
+    <summary>Layers</summary>
+    <label><input type="checkbox" data-layer="warehouses" checked> Warehouses</label>
+    <label><input type="checkbox" data-layer="drops" checked> Drop points</label>
+    <label><input type="checkbox" data-layer="vehicles" checked> Vehicles</label>
+    <label><input type="checkbox" data-layer="routes" checked> Routes</label>
+    <label><input type="checkbox" data-layer="hazards" checked> Weather &amp; hazards</label>
+    <label><input type="checkbox" data-layer="closures" checked> Road closures</label>
+  </details>
+  <button id="fitAll" class="tool" title="Fit all">Fit all</button>
+</div>
+
+<div id="pickHint" class="pick-hint" hidden></div>
+<div id="toasts" class="toasts" aria-live="assertive"></div>
+<div id="modal" class="modal" hidden><div class="modal-card" role="dialog" aria-modal="true"><div id="modalBody"></div></div></div>
+
+<script src="vendor/leaflet.js"></script>
+<script src="vendor/leaflet.markercluster.js"></script>
+<script src="vendor/leaflet.polylineDecorator.js"></script>
+<script src="vendor/turf.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/seed.js"></script>
+<script src="js/geo.js"></script>
+<script src="js/api.js"></script>
+<script src="js/map.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

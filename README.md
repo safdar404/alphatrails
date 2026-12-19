@@ -1,10 +1,14 @@
 # TerraFleet
 
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/safdar404/alphatrails)
+
 Logistics GIS platform for dispatchers: warehouses, drop points, fleet tracking, weather and hazard areas, road closures, and delivery routes that divert around danger. Everything is shown on high-resolution Esri satellite imagery.
 
 ## Run it
 
-**Live demo:** https://safdar404.github.io/alphatrails/ (runs in the browser with demo data).
+**Live site:** https://safdar404.github.io/alphatrails/ is the public website: header, spinning globe with freight lanes, shipment tracking, instant estimate, contact form and footer. **Sign in** opens the dispatch console (`app.html`). Without a backend it runs in demo mode in the browser.
+
+**Connect the live database (Render, free tier).** Click **Deploy to Render** above and sign in to Render. The blueprint (`render.yaml`) creates the API and a PostgreSQL database, generates `SECRET_KEY`, allows requests from the GitHub Pages site, and loads the demo data on first start. When it is live, put its address in `frontend/js/config.js` (`apiBase: 'https://terrafleet-api.onrender.com'`) and push. The website and console then read and write the shared database: tracking, quote and contact requests, plans, users. The free Render service sleeps after 15 minutes without traffic, so the first request after a pause takes about a minute; the free database expires after 30 days unless upgraded.
 
 **Quickest: demo mode, no install.** Open `frontend/index.html` in Chrome, Edge or Firefox. TerraFleet runs entirely in the browser with demo data and simulated live tracking. Sign in with one of the demo account buttons. You need an internet connection for the satellite tiles.
 
@@ -42,12 +46,18 @@ Change or delete these accounts before going live, or set `SEED_DEMO=false` and 
 - **Live tracking:** vehicles move along their routes and send positions over a WebSocket. Labels show the vehicle code and ETA; colour shows status (green on time, amber delayed). Pins show stop status (green delivered, amber next, grey pending).
 - **Map:** Esri World Imagery, with an optional roads-and-labels overlay and a pure-black basemap. Weather polygons are dashed with no fill. Routes have direction arrows. Diversions are green dashed lines, blocked segments are red dashed with a ✕ marker, and route summary and delivery-plan panels appear on the map. Warehouses and drop points cluster when zoomed out. There's also a layer switcher and global search.
 - **Warehouses, drop points, fleet:** add, edit, delete and search. Set locations by clicking the map.
+- **Public website:** sticky header with working navigation and mobile menu, live network figures from the database, public tracking by tracking number (status, progress, stops with ETAs, position on a satellite map), an instant estimate by lane, mode and weight, and quote and contact forms stored in the database. Requests appear in the console under **Requests**.
 - **Users and roles:** admin, dispatcher and viewer, each with its own permissions, plus add, disable and delete users. The API enforces all of this, not only the screen.
 
 ## Architecture
 
 ```
-frontend/            static app (no build step): Leaflet, MarkerCluster, PolylineDecorator, Turf (bundled in vendor/)
+frontend/            static site (no build step); libraries bundled in vendor/
+  index.html         public website (globe, tracking, estimate, contact)
+  app.html           dispatch console
+  js/config.js       apiBase: address of the hosted backend
+  js/globe.js        rotating globe with freight lanes (d3-geo, canvas)
+  js/site.js         website behaviour
   js/api.js          RemoteApi (REST + WebSocket) and LocalApi (demo mode, same methods)
   js/geo.js          route planner for demo mode (mirrors backend/app/routing.py)
   js/map.js          basemaps and map layers

@@ -6,7 +6,13 @@ class Settings:
     """Runtime settings, read from environment variables."""
 
     def __init__(self) -> None:
-        self.database_url = os.getenv("DATABASE_URL", "sqlite:///./terrafleet.db")
+        url = os.getenv("DATABASE_URL", "sqlite:///./terrafleet.db")
+        # Hosting providers often hand out postgres:// URLs; SQLAlchemy needs the driver named.
+        if url.startswith("postgres://"):
+            url = "postgresql+psycopg://" + url[len("postgres://"):]
+        elif url.startswith("postgresql://"):
+            url = "postgresql+psycopg://" + url[len("postgresql://"):]
+        self.database_url = url
         # Set SECRET_KEY in production. A random key is generated otherwise,
         # which logs everyone out on restart.
         self.secret_key = os.getenv("SECRET_KEY") or secrets.token_urlsafe(48)

@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
@@ -173,3 +174,29 @@ class PlanOut(ORM):
     route: dict
     progress_km: float
     notes: str
+
+
+class InquiryIn(BaseModel):
+    kind: Literal["contact", "quote"] = "contact"
+    name: str = Field(min_length=1, max_length=120)
+    email: EmailStr
+    company: str = Field(default="", max_length=160)
+    message: str = Field(default="", max_length=4000)
+    details: dict = Field(default_factory=dict)
+    website: str = Field(default="", max_length=200, description="Leave empty (spam trap)")
+
+
+class InquiryOut(ORM):
+    id: int
+    kind: str
+    name: str
+    email: str
+    company: str
+    message: str
+    details: dict
+    status: str
+    created_at: datetime
+
+
+class InquiryPatch(BaseModel):
+    status: Literal["new", "contacted", "closed"]

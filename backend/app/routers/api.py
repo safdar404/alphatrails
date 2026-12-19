@@ -1,6 +1,8 @@
+import time
+from collections import defaultdict, deque
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -8,7 +10,8 @@ from .. import schemas as S
 from ..auth import PERMISSIONS, create_token, current_user, hash_password, require, verify_password
 from ..config import settings
 from ..db import get_db
-from ..models import Closure, DropPoint, Hazard, Organization, Plan, User, Vehicle, Warehouse
+from ..models import Closure, DropPoint, Hazard, Inquiry, Organization, Plan, User, Vehicle, Warehouse
+from ..routing import point_at_km
 from ..services import alerts, compute, load_stops, plan_eta, reroute_open_plans, reroute_plan
 from .crud import make_crud
 
@@ -260,3 +263,93 @@ def stats(db: Session = Depends(get_db), user: User = Depends(current_user)):
 @router.get("/health", tags=["dashboard"])
 def health():
     return {"status": "ok"}
+
+
+# ---------------- public website ----------------
+_hits: dict[str, deque] = defaultdict(deque)
+
+
+def _rate_limit(request: Request, limit: int = 5, window: float = 60.0):
+    ip = request.client.host if request.client else "unknown"
+    q, t = _hits[ip], time.monotonic()
+    while q and t - q[0] > window:
+        q.popleft()
+    if len(q) >= limit:
+        raise HTTPException(429, "Too many requests. Please try again in a minute.")
+    q.append(t)
+
+
+def _public_org(db: Session) -> Organization:
+    org = db.scalars(select(Organization).order_by(Organization.id)).first()
+    if not org:
+        raise HTTPException(404, "No organisation configured")
+    return org
+
+
+@router.get("/public/network", tags=["public"])
+def public_network(db: Session = Depends(get_db)):
+    org = _public_org(db)
+
+    def count(model, *where):
+        return db.scalar(select(func.count()).select_from(model).where(model.org_id == org.id, *where)) or 0
+
+    hubs = db.scalars(select(Warehouse).where(Warehouse.org_id == org.id).order_by(Warehouse.code)).all()
+    return {"organization": org.name, "warehouses": len(hubs), "drop_points": count(DropPoint), "vehicles": count(Vehicle),
+            "active_routes": count(Plan, Plan.status == "active"), "completed_routes": count(Plan, Plan.status == "completed"),
+            "hubs": [{"code": h.code, "name": h.name, "lat": round(h.lat, 3), "lng": round(h.lng, 3)} for h in hubs]}
+
+
+@router.get("/public/track/{code}", tags=["public"])
+def public_track(code: str, request: Request, db: Session = Depends(get_db)):
+    _rate_limit(request, limit=30)
+    org = _public_org(db)
+    p = db.scalars(select(Plan).where(Plan.org_id == org.id, func.upper(Plan.code) == code.strip().upper())).first()
+    if not p:
+        raise HTTPException(404, "No shipment found with that tracking number")
+    route = p.route or {}
+    wh = db.get(Warehouse, p.warehouse_id)
+    eta = plan_eta(p, settings.avg_speed_kmh)
+    names = {d.id: d.name for d in db.scalars(select(DropPoint).where(DropPoint.id.in_(p.stop_ids or [0]))).all()}
+    pos = None
+    if p.status == "active" and route.get("final"):
+        at, _ = point_at_km(route["final"], p.progress_km)
+        pos = {"lat": round(at[1], 2), "lng": round(at[0], 2)}
+    stops = []
+    for leg in route.get("legs", []):
+        if leg.get("to_id") is None:
+            continue
+        done = p.status == "completed" or leg["to_id"] in eta["completed"] or (p.status == "active" and leg["end_km"] <= p.progress_km)
+        e = next((x["eta"] for x in eta["etas"] if x["stop_id"] == leg["to_id"]), None)
+        stops.append({"code": leg["to"], "name": names.get(leg["to_id"], leg["to"]), "delivered": bool(done), "eta": None if done else e})
+    diverted = [d["around"] for d in route.get("diversions", [])]
+    return {"code": p.code, "status": p.status, "origin": wh.name if wh else "", "pct": 100.0 if p.status == "completed" else eta["pct"],
+            "next_stop": names.get(next((x["stop_id"] for x in eta["etas"]), None)), "stops": stops, "position": pos,
+            "diverted_around": diverted, "distance_km": route.get("metrics", {}).get("final_km")}
+
+
+@router.post("/public/inquiries", status_code=201, tags=["public"])
+def create_inquiry(data: S.InquiryIn, request: Request, db: Session = Depends(get_db)):
+    _rate_limit(request)
+    if data.website:  # spam trap filled in by bots
+        return {"ok": True}
+    inq = Inquiry(kind=data.kind, name=data.name.strip(), email=data.email.lower(), company=data.company.strip(),
+                  message=data.message.strip(), details=data.details)
+    db.add(inq)
+    db.commit()
+    return {"ok": True, "id": inq.id}
+
+
+@router.get("/inquiries", response_model=list[S.InquiryOut], tags=["inquiries"])
+def list_inquiries(db: Session = Depends(get_db), _: User = Depends(require("edit"))):
+    return db.scalars(select(Inquiry).order_by(Inquiry.id.desc()).limit(500)).all()
+
+
+@router.patch("/inquiries/{iid}", response_model=S.InquiryOut, tags=["inquiries"])
+def update_inquiry(iid: int, data: S.InquiryPatch, db: Session = Depends(get_db), _: User = Depends(require("edit"))):
+    inq = db.get(Inquiry, iid)
+    if not inq:
+        raise HTTPException(404, "Request not found")
+    inq.status = data.status
+    db.commit()
+    db.refresh(inq)
+    return inq

@@ -58,6 +58,11 @@
   RemoteApi.prototype.createUser = function (d) { return this._req('POST', '/users', d); };
   RemoteApi.prototype.updateUser = function (id, d) { return this._req('PATCH', '/users/' + id, d); };
   RemoteApi.prototype.deleteUser = function (id) { return this._req('DELETE', '/users/' + id); };
+  RemoteApi.prototype.network = function () { return this._req('GET', '/public/network'); };
+  RemoteApi.prototype.track = function (code) { return this._req('GET', '/public/track/' + encodeURIComponent(code.trim())); };
+  RemoteApi.prototype.createInquiry = function (d) { return this._req('POST', '/public/inquiries', d); };
+  RemoteApi.prototype.inquiries = function () { return this._req('GET', '/inquiries'); };
+  RemoteApi.prototype.updateInquiry = function (id, status) { return this._req('PATCH', '/inquiries/' + id, { status: status }); };
   RemoteApi.prototype.startTracking = function (cb) {
     var self = this; this.stopTracking(); this._stop = false;
     var url = (this.base || location.origin).replace(/^http/, 'ws') + '/ws/tracking?token=' + encodeURIComponent(this.token);
@@ -83,7 +88,7 @@
   LocalApi.prototype._next = function (t) { return this.db[t].reduce(function (m, x) { return Math.max(m, x.id); }, 0) + 1; };
   LocalApi.prototype.reset = function () { this.db = this._seed(); this._save(); };
   LocalApi.prototype._seed = function () {
-    var s = TF.SEED, db = { org: s.organization.name, users: [], warehouses: [], 'drop-points': [], vehicles: [], hazards: [], closures: [], plans: [] };
+    var s = TF.SEED, db = { org: s.organization.name, inquiries: [], users: [], warehouses: [], 'drop-points': [], vehicles: [], hazards: [], closures: [], plans: [] };
     s.users.forEach(function (u, i) { db.users.push({ id: i + 1, email: u.email, name: u.name, role: u.role, active: true, password: u.password }); });
     var wh = {}, dp = {}, vh = {};
     s.warehouses.forEach(function (w, i) { var o = Object.assign({ id: i + 1 }, w); db.warehouses.push(o); wh[w.code] = o; });
@@ -323,6 +328,43 @@
     if (id === this.user.id) return Promise.reject(ApiError('You cannot delete your own account'));
     this.db.users = this.db.users.filter(function (u) { return u.id !== id; }); this._save(); return Promise.resolve(null);
   };
+  // ---- public website (no sign-in needed) ----
+  LocalApi.prototype.network = function () {
+    var db = this.db;
+    return Promise.resolve({ organization: db.org, warehouses: db.warehouses.length, drop_points: db['drop-points'].length, vehicles: db.vehicles.length,
+      active_routes: db.plans.filter(function (p) { return p.status === 'active'; }).length, completed_routes: db.plans.filter(function (p) { return p.status === 'completed'; }).length,
+      hubs: db.warehouses.map(function (h) { return { code: h.code, name: h.name, lat: h.lat, lng: h.lng }; }) });
+  };
+  LocalApi.prototype.track = function (code) {
+    var self = this, c = String(code || '').trim().toUpperCase();
+    var p = this.db.plans.filter(function (x) { return x.code.toUpperCase() === c; })[0];
+    if (!p) return Promise.reject(ApiError('No shipment found with that tracking number', 404));
+    var r = p.route || {}, e = this._eta(p), w = this._find('warehouses', p.warehouse_id), pos = null;
+    if (p.status === 'active' && r.final) { var at = TF.geo.pointAtKm(r.final, p.progress_km).pos; pos = { lat: +at[1].toFixed(2), lng: +at[0].toFixed(2) }; }
+    var stops = (r.legs || []).filter(function (l) { return l.to_id != null; }).map(function (l) {
+      var d = self._find('drop-points', l.to_id), done = p.status === 'completed' || e.completed.indexOf(l.to_id) >= 0 || (p.status === 'active' && l.end_km <= p.progress_km);
+      var eta = e.etas.filter(function (x) { return x.stop_id === l.to_id; })[0];
+      return { code: l.to, name: d ? d.name : l.to, delivered: done, eta: done ? null : (eta ? eta.eta : null) };
+    });
+    var next = e.etas[0] ? this._find('drop-points', e.etas[0].stop_id) : null;
+    return Promise.resolve({ code: p.code, status: p.status, origin: w ? w.name : '', pct: p.status === 'completed' ? 100 : e.pct, next_stop: next ? next.name : null,
+      stops: stops, position: pos, diverted_around: (r.diversions || []).map(function (d) { return d.around; }), distance_km: (r.metrics || {}).final_km });
+  };
+  LocalApi.prototype.createInquiry = function (d) {
+    if (!d.name || !String(d.name).trim()) return Promise.reject(ApiError('name: field required', 422));
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email || '')) return Promise.reject(ApiError('email: enter a valid email address', 422));
+    this.db.inquiries = this.db.inquiries || [];
+    var item = { id: this.db.inquiries.length + 1, kind: d.kind || 'contact', name: d.name.trim(), email: d.email.toLowerCase(), company: d.company || '',
+      message: d.message || '', details: d.details || {}, status: 'new', created_at: new Date().toISOString() };
+    this.db.inquiries.unshift(item); this._save(); return Promise.resolve({ ok: true, id: item.id });
+  };
+  LocalApi.prototype.inquiries = function () { var e = this._need('edit'); if (e) return e; return Promise.resolve(clone(this.db.inquiries || [])); };
+  LocalApi.prototype.updateInquiry = function (id, status) {
+    var e = this._need('edit'); if (e) return e;
+    var i = (this.db.inquiries || []).filter(function (x) { return x.id === id; })[0];
+    if (!i) return Promise.reject(ApiError('Request not found', 404));
+    i.status = status; this._save(); return Promise.resolve(clone(i));
+  };
   // Simulated tracking: each tick moves vehicles along their active plan (120x real speed).
   LocalApi.prototype.startTracking = function (cb) {
     var self = this; this.stopTracking();
@@ -348,5 +390,17 @@
   };
   LocalApi.prototype.stopTracking = function () { clearInterval(this._timer); };
   TF.LocalApi = LocalApi;
+
+  // Pick the backend: saved setting, then TF_CONFIG.apiBase, then this page's own server, else demo mode.
+  TF.pickApi = function () {
+    var cfg = window.TF_CONFIG || {}, base = store('tf-api-base') || cfg.apiBase || '', forced = store('tf-api-mode');
+    if (forced === 'demo') return Promise.resolve(new LocalApi());
+    var url = (base || (/^https?:/.test(location.protocol) ? location.origin : '')).replace(/\/$/, '');
+    if (!url) return Promise.resolve(new LocalApi());
+    var ctl = window.AbortController ? new AbortController() : null, timer = setTimeout(function () { if (ctl) ctl.abort(); }, base ? 12000 : 2500);
+    return fetch(url + '/api/health', ctl ? { signal: ctl.signal } : {}).then(function (r) { clearTimeout(timer); if (!r.ok) throw 0; return r.json(); })
+      .then(function (j) { if (j.status !== 'ok') throw 0; return new RemoteApi(base); })
+      .catch(function () { clearTimeout(timer); return new LocalApi(); });
+  };
   TF.PERMS = PERMS;
 })();

@@ -141,3 +141,21 @@ def test_websocket_requires_token(client):
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect("/ws/tracking?token=bad") as ws:
             ws.receive_json()
+
+
+def test_public_site(client):
+    net = client.get("/api/public/network").json()
+    assert net["warehouses"] == len(net["hubs"]) >= 3
+    tr = client.get("/api/public/track/p-1001").json()
+    assert tr["code"] == "P-1001" and tr["stops"] and "position" in tr
+    assert client.get("/api/public/track/NOPE").status_code == 404
+    r = client.post("/api/public/inquiries", json={"kind": "quote", "name": "Ali", "email": "ali@example.com",
+                                                   "details": {"from": "Houston", "to": "Dubai"}})
+    assert r.status_code == 201
+    assert client.post("/api/public/inquiries", json={"name": "x", "email": "bad"}).status_code == 422
+    h = token(client)
+    items = client.get("/api/inquiries", headers=h).json()
+    assert items[0]["email"] == "ali@example.com"
+    assert client.patch(f"/api/inquiries/{items[0]['id']}", json={"status": "contacted"}, headers=h).json()["status"] == "contacted"
+    v = token(client, "viewer@terrafleet.io", "Viewer@123")
+    assert client.get("/api/inquiries", headers=v).status_code == 403

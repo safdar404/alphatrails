@@ -41,16 +41,7 @@
   function byId(list, id) { for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]; return null; }
 
   /* ---------- boot / auth ---------- */
-  function pickApi() {
-    var base = TF.store('tf-api-base') || '', forced = TF.store('tf-api-mode');
-    if (forced === 'demo') return Promise.resolve(new TF.LocalApi());
-    var url = base || (/^https?:/.test(location.protocol) ? location.origin : '');
-    if (!url) return Promise.resolve(new TF.LocalApi());
-    var ctl = window.AbortController ? new AbortController() : null, timer = setTimeout(function () { if (ctl) ctl.abort(); }, 2500);
-    return fetch(url + '/api/health', ctl ? { signal: ctl.signal } : {}).then(function (r) { clearTimeout(timer); if (!r.ok) throw 0; return r.json(); })
-      .then(function (j) { if (j.status !== 'ok') throw 0; return new TF.RemoteApi(base); })
-      .catch(function () { clearTimeout(timer); return new TF.LocalApi(); });
-  }
+  function pickApi() { return TF.pickApi(); }
 
   function boot() {
     M.init('map');
@@ -81,6 +72,7 @@
     $('#modeBadge').className = 'badge ' + api.mode; $('#modeBadge').textContent = api.mode === 'demo' ? 'Demo data' : 'Live';
     $('#resetDemo').hidden = api.mode !== 'demo';
     $('#navUsers').hidden = !can('manage_users');
+    $('#navRequests').hidden = !can('edit');
     loadAll().then(function () {
       route();
       fitAll();
@@ -211,11 +203,11 @@
 
   /* ---------- routing between views ---------- */
   var VIEWS = { dashboard: viewDashboard, plans: viewPlans, warehouses: function () { viewEntity('warehouses'); }, 'drop-points': function () { viewEntity('drop-points'); },
-    fleet: function () { viewEntity('vehicles'); }, hazards: viewHazards, users: viewUsers };
+    fleet: function () { viewEntity('vehicles'); }, hazards: viewHazards, users: viewUsers, requests: viewRequests };
   function route() {
     if (!S.session) return;
     var v = location.hash.replace('#', '') || 'dashboard';
-    if (!VIEWS[v] || (v === 'users' && !can('manage_users'))) v = 'dashboard';
+    if (!VIEWS[v] || (v === 'users' && !can('manage_users')) || (v === 'requests' && !can('edit'))) v = 'dashboard';
     S.view = v; S.form = null;
     M.stopPick(); M.stopDraw();
     if (v !== 'plans') { S.preview = null; }
@@ -615,6 +607,28 @@
         if (o.password.length < 8) { err.textContent = 'The password needs at least 8 characters.'; return; }
         api.createUser(o).then(function () { ui.toast(o.name + ' added'); viewUsers(); }).catch(function (x) { err.textContent = x.message; });
       };
+    }).catch(ui.err);
+  }
+
+  /* ---------- website requests ---------- */
+  function viewRequests() {
+    $('#panel').innerHTML = '<h2>Website requests</h2><p class="sub">Loading\u2026</p>';
+    api.inquiries().then(function (items) {
+      if (S.view !== 'requests') return;
+      var f = S.reqFilter || 'open';
+      var rows = items.filter(function (i) { return f === 'all' || (f === 'open' ? i.status !== 'closed' : i.status === f); });
+      var list = rows.map(function (i) {
+        var d = i.details || {}, est = i.kind === 'quote' && d.from ? esc(d.from + ' \u2192 ' + d.to + ' \u00b7 ' + d.mode + ' \u00b7 ' + (d.weight_kg || 0).toLocaleString() + ' kg \u00b7 est. US$' + (d.indicative_usd || 0).toLocaleString()) : '';
+        return '<div class="item" data-q="' + i.id + '"><div class="item-top"><span class="code">' + (i.kind === 'quote' ? 'Quote' : 'Contact') + '</span><b>' + esc(i.name) + '</b><span class="st ' + (i.status === 'new' ? 'delayed' : i.status === 'contacted' ? 'active' : 'completed') + '">' + esc(i.status) + '</span></div>' +
+          '<p>' + esc(i.email) + (i.company ? ' \u00b7 ' + esc(i.company) : '') + ' \u00b7 ' + esc(new Date(i.created_at).toLocaleString()) + '</p>' + (est ? '<p>' + est + '</p>' : '') + (i.message ? '<p style="color:var(--ink)">' + esc(i.message) + '</p>' : '') +
+          '<div class="acts">' + ['new', 'contacted', 'closed'].filter(function (s) { return s !== i.status; }).map(function (s) { return '<button class="btn small" data-s="' + s + '">Mark ' + s + '</button>'; }).join('') + '</div></div>';
+      }).join('') || '<div class="empty">No requests here yet. Quote and contact forms on the website land in this list.</div>';
+      $('#panel').innerHTML = '<h2>Website requests</h2><p class="sub">Quote and contact requests sent from the public website.</p>' +
+        '<div class="toolbar"><select id="reqF" aria-label="Filter">' + [['open', 'Open'], ['new', 'New'], ['contacted', 'Contacted'], ['closed', 'Closed'], ['all', 'All']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === f ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div><div class="list">' + list + '</div>';
+      $('#reqF').onchange = function () { S.reqFilter = $('#reqF').value; viewRequests(); };
+      $$('[data-q] [data-s]', $('#panel')).forEach(function (b) {
+        b.onclick = function () { api.updateInquiry(+b.closest('[data-q]').dataset.q, b.dataset.s).then(function () { ui.toast('Request marked ' + b.dataset.s); viewRequests(); }).catch(ui.err); };
+      });
     }).catch(ui.err);
   }
 

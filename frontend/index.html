@@ -3,98 +3,204 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TerraFleet</title>
-<meta name="description" content="TerraFleet: logistics GIS platform for warehouses, drop points, fleet tracking, weather hazards and route diversions on high-resolution satellite imagery.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2329d3f5'/%3E%3Cpath d='M7 21h12V11H7zM19 14h4l3 4v3h-7z' fill='%23081016'/%3E%3Ccircle cx='11' cy='22' r='2.4' fill='%23081016'/%3E%3Ccircle cx='22' cy='22' r='2.4' fill='%23081016'/%3E%3C/svg%3E">
+<title>TerraFleet | Global freight, tracked on live satellite maps</title>
+<meta name="description" content="TerraFleet moves freight by road, air and ocean, and tracks every shipment on live satellite maps with automatic rerouting around weather and road closures.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23F26B1D'/%3E%3Cpath d='M7 21h12V11H7zM19 14h4l3 4v3h-7z' fill='%23fff'/%3E%3Ccircle cx='11' cy='22' r='2.4' fill='%230B2545'/%3E%3Ccircle cx='22' cy='22' r='2.4' fill='%230B2545'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700;800&family=Inter:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="vendor/MarkerCluster.css">
-<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/site.css">
 </head>
 <body>
-<div id="map" aria-label="Map"></div>
+<a class="skip" href="#main">Skip to content</a>
 
-<!-- Sign in -->
-<section id="login" class="login" hidden>
-  <form id="loginForm" class="login-card" novalidate>
-    <div class="brand big"><span class="mark" aria-hidden="true"></span><span>TerraFleet</span></div>
-    <h1>Sign in to dispatch</h1>
-    <p class="muted">Track fleets, plan deliveries and route around weather on live satellite imagery.</p>
-    <label>Email<input id="loginEmail" type="email" autocomplete="username" required></label>
-    <label>Password<input id="loginPassword" type="password" autocomplete="current-password" required></label>
-    <p id="loginError" class="form-error" role="alert"></p>
-    <button class="btn primary wide" type="submit">Sign in</button>
-    <div id="demoAccounts" class="demo-accounts"></div>
-    <p class="mode-line"><span id="loginMode"></span> <button type="button" class="link" id="loginSettings">Server settings</button></p>
-  </form>
-</section>
-
-<!-- App shell -->
-<header id="topbar" class="topbar" hidden>
-  <div class="brand"><span class="mark" aria-hidden="true"></span><span>TerraFleet</span></div>
-  <div class="search">
-    <input id="globalSearch" type="search" placeholder="Search warehouses, drop points, vehicles, plans" autocomplete="off" aria-label="Search">
-    <div id="searchResults" class="search-results" hidden></div>
-  </div>
-  <span id="modeBadge" class="badge"></span>
-  <span id="clock" class="clock"></span>
-  <div class="user">
-    <button id="userBtn" class="user-btn" aria-haspopup="true" aria-expanded="false"></button>
-    <div id="userMenu" class="menu" hidden>
-      <p id="userInfo"></p>
-      <button data-act="settings">Server settings</button>
-      <button data-act="reset" id="resetDemo">Reset demo data</button>
-      <button data-act="logout">Sign out</button>
+<header class="hdr" id="top">
+  <div class="wrap hdr-in">
+    <a class="logo" href="#top" aria-label="TerraFleet home"><span class="mark" aria-hidden="true"></span>TerraFleet</a>
+    <nav class="nav" id="nav" aria-label="Main">
+      <a href="#services">Services</a>
+      <a href="#track">Tracking</a>
+      <a href="#network">Network</a>
+      <a href="#platform">Platform</a>
+      <a href="#quote">Get a quote</a>
+      <a href="#contact">Contact</a>
+      <a class="btn ghost m-only" href="app.html">Sign in</a>
+    </nav>
+    <div class="hdr-cta">
+      <a class="btn ghost" href="#track">Track shipment</a>
+      <a class="btn orange" href="app.html">Sign in</a>
     </div>
+    <button class="burger" id="burger" aria-label="Open menu" aria-expanded="false" aria-controls="nav"><span></span><span></span><span></span></button>
   </div>
 </header>
 
-<nav id="rail" class="rail" hidden aria-label="Main">
-  <a href="#dashboard" data-view="dashboard" title="Dashboard"><svg viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z"/></svg><span>Dashboard</span></a>
-  <a href="#plans" data-view="plans" title="Delivery plans"><svg viewBox="0 0 24 24"><path d="M5 18c4 0 3-6 7-6s3 6 7 6"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="M12 3v6M9 6h6"/></svg><span>Plans</span></a>
-  <a href="#warehouses" data-view="warehouses" title="Warehouses"><svg viewBox="0 0 24 24"><path d="M3 10l9-6 9 6v10H3z"/><path d="M8 20v-6h8v6"/></svg><span>Warehouses</span></a>
-  <a href="#drop-points" data-view="drop-points" title="Drop points"><svg viewBox="0 0 24 24"><path d="M12 21s-7-7.5-7-12a7 7 0 0114 0c0 4.5-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/></svg><span>Drop points</span></a>
-  <a href="#fleet" data-view="fleet" title="Fleet"><svg viewBox="0 0 24 24"><path d="M2 6h12v10H2zM14 9h4l4 4v3h-8z"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Fleet</span></a>
-  <a href="#hazards" data-view="hazards" title="Hazards and closures"><svg viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></svg><span>Hazards</span></a>
-  <a href="#users" data-view="users" title="Users and roles" id="navUsers"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20c1-4 4-6 7-6s6 2 7 6"/><circle cx="17.5" cy="9" r="2.5"/><path d="M17 14c2.5 0 4.5 2 5 5"/></svg><span>Users</span></a>
-</nav>
-
-<aside id="panel" class="panel" hidden aria-live="polite"></aside>
-<button id="panelToggle" class="panel-toggle" hidden aria-label="Collapse panel" title="Collapse panel">&#8249;</button>
-
-<aside id="summary" class="summary" hidden></aside>
-
-<div id="mapTools" class="map-tools" hidden>
-  <div class="seg" role="group" aria-label="Basemap">
-    <button data-base="satellite" class="on">Satellite</button>
-    <button data-base="hybrid">Labels</button>
-    <button data-base="black">Black</button>
+<main id="main">
+<section class="hero">
+  <div class="wrap hero-in">
+    <div class="hero-copy">
+      <p class="kicker">Road, air and ocean freight</p>
+      <h1>Every shipment on one live map, rerouted before the storm hits</h1>
+      <p class="lead">TerraFleet plans, moves and tracks your cargo across our hub network. Our dispatchers watch each vehicle on high-resolution satellite imagery and divert routes around severe weather and road closures automatically.</p>
+      <form class="track-box" id="heroTrack" novalidate>
+        <label for="heroCode" class="sr">Tracking number</label>
+        <input id="heroCode" placeholder="Tracking number, e.g. P-1001" autocomplete="off">
+        <button class="btn orange" type="submit">Track</button>
+      </form>
+      <p class="hint">Try <button type="button" class="chip" data-code="P-1001">P-1001</button> <button type="button" class="chip" data-code="P-1002">P-1002</button> <button type="button" class="chip" data-code="P-1003">P-1003</button></p>
+      <div class="hero-btns"><a class="btn white" href="#quote">Get a quote</a><a class="btn line" href="app.html">Open dispatch console</a></div>
+    </div>
+    <div class="hero-globe">
+      <canvas id="globe" aria-label="Rotating globe showing TerraFleet ocean, air and road freight lanes" role="img"></canvas>
+      <ul class="legend"><li><i class="sea"></i>Ocean lanes</li><li><i class="air"></i>Air lanes</li><li><i class="road"></i>Road lanes</li></ul>
+    </div>
   </div>
-  <details class="layers">
-    <summary>Layers</summary>
-    <label><input type="checkbox" data-layer="warehouses" checked> Warehouses</label>
-    <label><input type="checkbox" data-layer="drops" checked> Drop points</label>
-    <label><input type="checkbox" data-layer="vehicles" checked> Vehicles</label>
-    <label><input type="checkbox" data-layer="routes" checked> Routes</label>
-    <label><input type="checkbox" data-layer="hazards" checked> Weather &amp; hazards</label>
-    <label><input type="checkbox" data-layer="closures" checked> Road closures</label>
-  </details>
-  <button id="fitAll" class="tool" title="Fit all">Fit all</button>
-</div>
+</section>
 
-<div id="pickHint" class="pick-hint" hidden></div>
-<div id="toasts" class="toasts" aria-live="assertive"></div>
-<div id="modal" class="modal" hidden><div class="modal-card" role="dialog" aria-modal="true"><div id="modalBody"></div></div></div>
+<section class="stats" aria-label="Network figures">
+  <div class="wrap stats-in" id="stats">
+    <div><b data-k="warehouses">&ndash;</b><span>Warehouse hubs</span></div>
+    <div><b data-k="vehicles">&ndash;</b><span>Vehicles in the fleet</span></div>
+    <div><b data-k="active_routes">&ndash;</b><span>Routes on the road now</span></div>
+    <div><b data-k="drop_points">&ndash;</b><span>Delivery points served</span></div>
+  </div>
+  <p class="wrap note" id="statsNote">Figures from the live operations database.</p>
+</section>
 
+<section class="sec" id="services">
+  <div class="wrap">
+    <h2>Freight services</h2>
+    <p class="sec-lead">One partner for the whole journey, from the factory gate to the customer's door.</p>
+    <div class="cards" id="serviceCards"></div>
+  </div>
+</section>
+
+<section class="sec alt" id="track">
+  <div class="wrap track-grid">
+    <div>
+      <h2>Track a shipment</h2>
+      <p class="sec-lead">Enter your tracking number to see where your delivery is, which stops are done, and when the next one is due.</p>
+      <form class="track-box light" id="trackForm" novalidate>
+        <label for="trackCode" class="sr">Tracking number</label>
+        <input id="trackCode" placeholder="e.g. P-1001" autocomplete="off">
+        <button class="btn orange" type="submit">Track</button>
+      </form>
+      <p class="form-msg" id="trackMsg" role="status"></p>
+    </div>
+    <div class="track-result" id="trackResult" hidden>
+      <div class="tr-head"><div><span class="muted">Tracking number</span><h3 id="trCode"></h3></div><span class="pill" id="trStatus"></span></div>
+      <div class="bar"><i id="trBar"></i></div>
+      <p class="muted" id="trLine"></p>
+      <div id="trMap" class="tr-map" aria-label="Shipment position on satellite map"></div>
+      <ol class="timeline" id="trStops"></ol>
+    </div>
+  </div>
+</section>
+
+<section class="sec dark" id="network">
+  <div class="wrap net-grid">
+    <div>
+      <h2>A network built around your lanes</h2>
+      <p class="sec-lead">Regional hubs feed long-haul ocean and air lanes, with road fleets covering the last mile. Every hub, vehicle and stop sits in one operations database.</p>
+      <ul class="hubs" id="hubList"></ul>
+    </div>
+    <div class="steps">
+      <div><b>1</b><h3>Book</h3><p>Request a quote online or through your account manager.</p></div>
+      <div><b>2</b><h3>Plan</h3><p>Stops are ordered for the shortest route from the nearest hub.</p></div>
+      <div><b>3</b><h3>Track</h3><p>Vehicles report positions live; ETAs update as they move.</p></div>
+      <div><b>4</b><h3>Deliver</h3><p>Each stop is confirmed on the map as it is completed.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="platform">
+  <div class="wrap plat-grid">
+    <div>
+      <h2>The dispatch platform behind every delivery</h2>
+      <p class="sec-lead">Our operations team runs on TerraFleet's GIS console. It is the same system customers can be given access to.</p>
+      <a class="btn orange" href="app.html">Open the console</a>
+    </div>
+    <div class="features" id="features"></div>
+  </div>
+</section>
+
+<section class="sec alt" id="quote">
+  <div class="wrap quote-grid">
+    <div>
+      <h2>Get an instant estimate</h2>
+      <p class="sec-lead">Pick the lane, mode and weight for an indicative price and transit time, then send it to our team for a firm quote.</p>
+      <p class="muted small">Estimates use great-circle distance, typical speeds per mode and published base rates. The firm quote can differ.</p>
+    </div>
+    <form class="card form" id="quoteForm" novalidate>
+      <div class="g2">
+        <label>From<select id="qFrom"></select></label>
+        <label>To<select id="qTo"></select></label>
+      </div>
+      <div class="g2">
+        <label>Mode<select id="qMode"><option value="ocean">Ocean freight</option><option value="air">Air freight</option><option value="road">Road freight</option></select></label>
+        <label>Weight (kg)<input id="qKg" type="number" min="1" max="100000" step="1" value="1200"></label>
+      </div>
+      <div class="estimate" id="qOut" aria-live="polite"></div>
+      <div class="g2">
+        <label>Your name<input id="qName" autocomplete="name"></label>
+        <label>Email<input id="qEmail" type="email" autocomplete="email"></label>
+      </div>
+      <input class="trap" id="qWeb" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <p class="form-msg" id="qMsg" role="status"></p>
+      <button class="btn orange" type="submit">Request a firm quote</button>
+    </form>
+  </div>
+</section>
+
+<section class="sec" id="contact">
+  <div class="wrap quote-grid">
+    <div>
+      <h2>Talk to our team</h2>
+      <p class="sec-lead">Tell us about your cargo, lanes and timelines. A logistics specialist replies within one business day.</p>
+      <ul class="ticks"><li>Dedicated account manager</li><li>Customer access to live tracking</li><li>Weather and closure alerts on your routes</li></ul>
+    </div>
+    <form class="card form" id="contactForm" novalidate>
+      <div class="g2"><label>Name<input id="cName" autocomplete="name"></label><label>Email<input id="cEmail" type="email" autocomplete="email"></label></div>
+      <label>Company<input id="cCompany" autocomplete="organization"></label>
+      <label>Message<textarea id="cMsg" rows="5"></textarea></label>
+      <input class="trap" id="cWeb" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <p class="form-msg" id="cOut" role="status"></p>
+      <button class="btn orange" type="submit">Send message</button>
+    </form>
+  </div>
+</section>
+</main>
+
+<footer class="ftr">
+  <div class="wrap ftr-in">
+    <div class="ftr-brand">
+      <a class="logo" href="#top"><span class="mark" aria-hidden="true"></span>TerraFleet</a>
+      <p>Road, air and ocean freight with live satellite tracking and automatic weather rerouting.</p>
+      <a class="btn orange small" href="#quote">Get a quote</a>
+    </div>
+    <div><h4>Services</h4><a href="#services">Road freight</a><a href="#services">Air freight</a><a href="#services">Ocean freight</a><a href="#services">Warehousing</a></div>
+    <div><h4>Customers</h4><a href="#track">Track a shipment</a><a href="#quote">Instant estimate</a><a href="#contact">Contact sales</a><a href="app.html">Sign in</a></div>
+    <div><h4>Platform</h4><a href="app.html">Dispatch console</a><a href="#platform">Features</a><a href="#network">Network</a><a id="apiDocs" href="#" hidden>API documentation</a></div>
+  </div>
+  <div class="wrap ftr-bottom">
+    <span>&copy; <span id="year"></span> TerraFleet</span>
+    <span>Satellite imagery &copy; Esri, Maxar, Earthstar Geographics</span>
+    <span id="modeNote"></span>
+    <a href="https://his-ai-agentic-solutions.lovable.app/" rel="noopener">Built by HIS AI Agentic Solutions</a>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="vendor/d3.min.js"></script>
+<script src="vendor/topojson-client.min.js"></script>
+<script src="vendor/land-110m.js"></script>
 <script src="vendor/leaflet.js"></script>
-<script src="vendor/leaflet.markercluster.js"></script>
-<script src="vendor/leaflet.polylineDecorator.js"></script>
 <script src="vendor/turf.min.js"></script>
+<script src="js/config.js"></script>
 <script src="js/seed.js"></script>
 <script src="js/geo.js"></script>
 <script src="js/api.js"></script>
-<script src="js/map.js"></script>
-<script src="js/app.js"></script>
+<script src="js/globe.js"></script>
+<script src="js/site.js"></script>
 </body>
 </html>
