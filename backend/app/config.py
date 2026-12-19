@@ -1,3 +1,4 @@
+import hashlib
 import os
 import secrets
 
@@ -15,7 +16,11 @@ class Settings:
         self.database_url = url
         # Set SECRET_KEY in production. A random key is generated otherwise,
         # which logs everyone out on restart.
-        self.secret_key = os.getenv("SECRET_KEY") or secrets.token_urlsafe(48)
+        # Without SECRET_KEY, a key is derived from the (private) database address so that every
+        # server instance signs tokens the same way; with SQLite a random key is used.
+        self.secret_key = os.getenv("SECRET_KEY") or (
+            hashlib.sha256(("terrafleet-jwt:" + self.database_url).encode()).hexdigest()
+            if not self.database_url.startswith("sqlite") else secrets.token_urlsafe(48))
         self.token_minutes = int(os.getenv("TOKEN_MINUTES", "480"))
         self.cors_origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "*").split(",") if o.strip()]
         self.seed_demo = os.getenv("SEED_DEMO", "true").lower() == "true"
