@@ -1,7 +1,7 @@
 /* Generated from backend/app/seed.json. Demo data set used by demo mode. */
 window.TF = window.TF || {}; window.TF.SEED = {
   "organization": {
-    "name": "TerraFleet Logistics USA (demo)"
+    "name": "TerraFleet Logistics USA"
   },
   "users": [
     {

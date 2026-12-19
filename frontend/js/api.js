@@ -90,7 +90,7 @@
   TF.RemoteApi = RemoteApi;
 
   /* ---------------- Local (demo) ---------------- */
-  var KEY = 'tf-demo-v2'; // v2 adds the demo loop flags
+  var KEY = 'tf-demo-v3'; // v2 adds the demo loop flags
   function LocalApi() { this.mode = 'demo'; this.db = store(KEY) || this._seed(); this.user = null; var s = store('tf-demo-user'); if (s) this.user = this._find('users', s); }
   LocalApi.prototype._save = function () { store(KEY, this.db); };
   LocalApi.prototype._find = function (t, id) { return this.db[t].filter(function (x) { return x.id === id; })[0]; };
