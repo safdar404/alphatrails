@@ -38,7 +38,7 @@ Open http://your-server:8000. Put it behind HTTPS (nginx, Caddy or a cloud load 
 | Dispatcher | dispatch@terrafleet.io | Dispatch@123 |
 | Viewer | viewer@terrafleet.io | Viewer@123 |
 
-These are development/demo credentials only. Never publish or reuse them in production. Production defaults to `SEED_DEMO=false`; keep it disabled and create your own admin account through a controlled setup process. If demo seeding is intentionally enabled for a temporary test environment, disable it and rotate all demo passwords before exposing that environment.
+These are development/demo credentials only. Never publish or reuse them in production. Production defaults to `SEED_DEMO=false`; keep it disabled and create your own admin account through a controlled setup process. This setting prevents future seed runs but does not remove demo users already stored in an existing database: manually deactivate/delete those accounts and rotate any reused passwords before exposing the service. If demo seeding is intentionally enabled for a temporary test environment, disable it and rotate all demo passwords before exposing that environment.
 
 ## What it does
 
