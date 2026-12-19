@@ -7,7 +7,9 @@ class Settings:
     """Runtime settings, read from environment variables."""
 
     def __init__(self) -> None:
-        url = os.getenv("DATABASE_URL", "sqlite:///./terrafleet.db")
+        # Serverless hosts have a read-only app folder: fall back to /tmp until a database is linked.
+        default_db = "sqlite:////tmp/terrafleet.db" if os.getenv("VERCEL") else "sqlite:///./terrafleet.db"
+        url = os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL") or default_db
         # Hosting providers often hand out postgres:// URLs; SQLAlchemy needs the driver named.
         if url.startswith("postgres://"):
             url = "postgresql+psycopg://" + url[len("postgres://"):]
