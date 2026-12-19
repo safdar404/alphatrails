@@ -17,6 +17,8 @@ from __future__ import annotations
 import math
 from typing import Iterable
 
+import time
+
 import httpx
 from shapely import affinity
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon, shape
@@ -180,18 +182,32 @@ def avoid(coords: list, obstacles: list[dict], warnings: list) -> tuple[list, li
 
 
 # ---------- OSRM (optional road network) ----------
+_OSRM_CACHE: dict = {}
+_OSRM_DOWN_UNTIL = 0.0
+
+
 def osrm_leg(points: list) -> list | None:
-    if not settings.osrm_url:
+    """Road geometry for a leg from OSRM, cached per instance; falls back to None (straight line) on any failure."""
+    global _OSRM_DOWN_UNTIL
+    if not settings.osrm_url or time.monotonic() < _OSRM_DOWN_UNTIL:
         return None
-    path = ";".join(f"{p[0]:.6f},{p[1]:.6f}" for p in points)
+    path = ";".join(f"{p[0]:.5f},{p[1]:.5f}" for p in points)
+    if path in _OSRM_CACHE:
+        return _OSRM_CACHE[path]
     try:
         r = httpx.get(f"{settings.osrm_url}/route/v1/driving/{path}",
-                      params={"overview": "full", "geometries": "geojson"}, timeout=8)
+                      params={"overview": "full", "geometries": "geojson"}, timeout=6,
+                      headers={"User-Agent": "TerraFleet/1.0 (logistics demo)"})
         r.raise_for_status()
         data = r.json()
         if data.get("code") == "Ok" and data.get("routes"):
-            return data["routes"][0]["geometry"]["coordinates"]
+            coords = [[round(c[0], 5), round(c[1], 5)] for c in data["routes"][0]["geometry"]["coordinates"]]
+            if len(_OSRM_CACHE) > 500:
+                _OSRM_CACHE.clear()
+            _OSRM_CACHE[path] = coords
+            return coords
     except (httpx.HTTPError, ValueError, KeyError):
+        _OSRM_DOWN_UNTIL = time.monotonic() + 30  # back off briefly, keep straight lines meanwhile
         return None
     return None
 

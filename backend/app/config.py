@@ -26,7 +26,9 @@ class Settings:
         self.token_minutes = int(os.getenv("TOKEN_MINUTES", "480"))
         self.cors_origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "*").split(",") if o.strip()]
         self.seed_demo = os.getenv("SEED_DEMO", "true").lower() == "true"
-        self.osrm_url = os.getenv("OSRM_URL", "").rstrip("/")  # e.g. https://router.project-osrm.org
+        # Road-following routes. Defaults to the public OSRM demo server; set OSRM_URL="" to switch off,
+        # or point it at your own OSRM server for production traffic.
+        self.osrm_url = os.getenv("OSRM_URL", "https://router.project-osrm.org").rstrip("/")
         self.avg_speed_kmh = float(os.getenv("AVG_SPEED_KMH", "65"))
         self.tracking_interval_s = float(os.getenv("TRACKING_INTERVAL_S", "2"))
         self.sim_speedup = float(os.getenv("SIM_SPEEDUP", "120"))  # simulated seconds per real second

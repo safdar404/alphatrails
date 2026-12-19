@@ -6,6 +6,7 @@ os.environ["DATABASE_URL"] = f"sqlite:///{_db.name}"
 os.environ["SECRET_KEY"] = "test-secret-key-for-terrafleet-tests-0123456789"
 os.environ["TRACKING_INTERVAL_S"] = "0"  # drive ticks manually in tests
 os.environ["TRACKING_MODE"] = "off"
+os.environ["OSRM_URL"] = ""  # straight-line routing keeps tests offline and deterministic
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -37,8 +38,8 @@ def test_login_and_me(client):
 def test_seed_and_stats(client):
     h = token(client)
     s = client.get("/api/stats", headers=h).json()
-    assert s["warehouses"] == 3 and s["drop_points"] == 12 and s["vehicles"] == 6
-    assert s["plans_active"] == 2 and s["hazards"] == 4 and s["closures"] == 1
+    assert s["warehouses"] == 10 and s["drop_points"] == 30 and s["vehicles"] == 17
+    assert s["plans_active"] == 9 and s["hazards"] == 8 and s["closures"] == 2
     assert any("diverted" in a["text"] for a in s["alerts"])
 
 
@@ -54,12 +55,12 @@ def test_seeded_plan_has_diversion(client):
 
 def test_crud_and_search(client):
     h = token(client)
-    body = {"code": "WH-09", "name": "Test Yard", "address": "Test", "lat": 30.0, "lng": -95.0, "capacity": 10}
+    body = {"code": "WH-99", "name": "Test Yard", "address": "Test", "lat": 30.0, "lng": -95.0, "capacity": 10}
     r = client.post("/api/warehouses", json=body, headers=h)
     assert r.status_code == 201
     wid = r.json()["id"]
     assert client.post("/api/warehouses", json=body, headers=h).status_code == 409  # duplicate code
-    assert [w["code"] for w in client.get("/api/warehouses?q=test yard", headers=h).json()] == ["WH-09"]
+    assert [w["code"] for w in client.get("/api/warehouses?q=test yard", headers=h).json()] == ["WH-99"]
     assert client.get("/api/warehouses?q=zzzz<script>", headers=h).json() == []
     body["name"] = "Renamed"
     assert client.put(f"/api/warehouses/{wid}", json=body, headers=h).json()["name"] == "Renamed"
