@@ -90,8 +90,26 @@
   TF.RemoteApi = RemoteApi;
 
   /* ---------------- Local (demo) ---------------- */
-  var KEY = 'tf-demo-v3'; // v2 adds the demo loop flags
-  function LocalApi() { this.mode = 'demo'; this.db = store(KEY) || this._seed(); this.user = null; var s = store('tf-demo-user'); if (s) this.user = this._find('users', s); }
+  var KEY = 'tf-demo-v4'; // v4: routes follow roads
+  function LocalApi() {
+    this.mode = 'demo'; this.db = store(KEY) || this._seed(); this.user = null; var s = store('tf-demo-user'); if (s) this.user = this._find('users', s);
+    var self = this;
+    // A road shape for a new leg has arrived: redraw plans still drawn with straight lines.
+    window.addEventListener('tf-roads', function () { self._roadRefresh(); });
+  }
+  LocalApi.prototype._roadRefresh = function () {
+    var self = this, changed = false;
+    this.db.plans.forEach(function (p) {
+      if (!p.route || p.route.road_network || p.route.rerouted_at || p.status === 'completed' || p.status === 'cancelled') return;
+      var w = self._find('warehouses', p.warehouse_id); if (!w) return;
+      var r = self._compute(w, self._stops(p.stop_ids), false);
+      if (!r.road_network) return;
+      var frac = p.route.metrics && p.route.metrics.final_km ? (p.progress_km || 0) / p.route.metrics.final_km : 0;
+      ['demo_loop', 'tick_at'].forEach(function (f) { if (p.route[f] !== undefined) r[f] = p.route[f]; });
+      p.route = r; p.progress_km = +(r.metrics.final_km * frac).toFixed(2); changed = true;
+    });
+    if (changed) this._save();
+  };
   LocalApi.prototype._save = function () { store(KEY, this.db); };
   LocalApi.prototype._find = function (t, id) { return this.db[t].filter(function (x) { return x.id === id; })[0]; };
   LocalApi.prototype._next = function (t) { return this.db[t].reduce(function (m, x) { return Math.max(m, x.id); }, 0) + 1; };

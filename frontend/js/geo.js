@@ -43,6 +43,49 @@
     return route;
   }
 
+
+  /* ---- Road geometry: baked OSRM legs (js/roads.js) + a browser cache for new legs ---- */
+  function decode(str) {
+    var i = 0, lat = 0, lng = 0, out = [];
+    while (i < str.length) {
+      var b, sh = 0, r = 0;
+      do { b = str.charCodeAt(i++) - 63; r |= (b & 31) << sh; sh += 5; } while (b >= 32);
+      lat += (r & 1) ? ~(r >> 1) : (r >> 1);
+      sh = 0; r = 0;
+      do { b = str.charCodeAt(i++) - 63; r |= (b & 31) << sh; sh += 5; } while (b >= 32);
+      lng += (r & 1) ? ~(r >> 1) : (r >> 1);
+      out.push([lng / 1e5, lat / 1e5]);
+    }
+    return out;
+  }
+  var ROAD_CACHE = 'tf-roads-v1', OSRM = 'https://router.project-osrm.org', pending = {}, timer = null;
+  function cache(v) { try { if (v === undefined) return JSON.parse(localStorage.getItem(ROAD_CACHE)) || {}; localStorage.setItem(ROAD_CACHE, JSON.stringify(v)); } catch (e) { return {}; } }
+  function legKey(a, b) { return a.lng + ',' + a.lat + ';' + b.lng + ',' + b.lat; }
+  function roadLeg(a, b) {
+    var k = legKey(a, b), enc = (TF.ROADS && TF.ROADS[k]) || cache()[k];
+    if (!enc) { pending[k] = 1; schedule(); return null; }
+    var c = decode(enc);
+    if (c.length < 2) return null;
+    c[0] = [a.lng, a.lat]; c[c.length - 1] = [b.lng, b.lat]; // snap the ends to the exact stops
+    return c;
+  }
+  // Fetch road shapes for legs not baked in yet (new plans), one at a time, then tell the app to redraw.
+  function schedule() {
+    if (timer || !window.fetch) return;
+    timer = setTimeout(function run() {
+      var keys = Object.keys(pending);
+      if (!keys.length) { timer = null; return; }
+      var k = keys[0]; delete pending[k];
+      fetch(OSRM + '/route/v1/driving/' + k + '?overview=simplified&geometries=polyline')
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (j.code === 'Ok') { var c = cache(); c[k] = j.routes[0].geometry; cache(c); window.dispatchEvent(new Event('tf-roads')); }
+        })
+        .catch(function () {})
+        .then(function () { timer = setTimeout(run, 1100); });
+    }, 300);
+  }
+
   function locate(line, pt) { return turf.nearestPointOnLine(line, pt, { units: 'kilometers' }); }
 
   // Shorter way around a closed ring, from entry point to exit point.
@@ -149,9 +192,10 @@
     speed = speed || 65;
     var ordered = optimize ? orderStops([warehouse.lng, warehouse.lat], stops) : stops.slice();
     var pts = [warehouse].concat(ordered), obs = buildObstacles(hazards, closures);
-    var planned = [], final = [], blocked = [], diversions = [], warnings = [], legs = [], cum = 0;
+    var planned = [], final = [], blocked = [], diversions = [], warnings = [], legs = [], cum = 0, onRoads = pts.length > 1;
     for (var i = 0; i < pts.length - 1; i++) {
-      var a = pts[i], b = pts[i + 1], base = [[a.lng, a.lat], [b.lng, b.lat]];
+      var a = pts[i], b = pts[i + 1], road = roadLeg(a, b), base = road || [[a.lng, a.lat], [b.lng, b.lat]];
+      if (!road) onRoads = false;
       var res = avoid(base, obs.blocking.map(function (o) { return { name: o.name, kind: o.kind, poly: o.poly }; }), warnings);
       var legKm = pathKm(res.coords);
       planned = planned.length ? planned.concat(base.slice(1)) : base.slice();
@@ -169,7 +213,7 @@
     return {
       order: ordered.map(function (s) { return s.id; }), order_codes: ordered.map(function (s) { return s.code; }),
       planned: planned, final: final, blocked: blocked, diversions: diversions, caution: caution, warnings: warnings, legs: legs,
-      road_network: false,
+      road_network: onRoads,
       metrics: { planned_km: +pk.toFixed(1), final_km: +fk.toFixed(1), extra_km: +(fk - pk).toFixed(1),
         planned_min: Math.round(pk / speed * 60), final_min: Math.round(fk / speed * 60), extra_min: Math.round((fk - pk) / speed * 60), speed_kmh: speed }
     };
