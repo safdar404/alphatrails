@@ -72,6 +72,7 @@
     $('#modeBadge').className = 'badge ' + api.mode; $('#modeBadge').textContent = api.mode === 'demo' ? 'Demo data' : 'Live';
     $('#resetDemo').hidden = api.mode !== 'demo';
     $('#navUsers').hidden = !can('manage_users');
+    $('#adminLink').hidden = !can('manage_users');
     $('#navRequests').hidden = !can('edit');
     loadAll().then(function () {
       route();

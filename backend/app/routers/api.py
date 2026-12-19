@@ -21,7 +21,8 @@ router = APIRouter(prefix="/api")
 
 # ---------------- auth ----------------
 @router.post("/auth/login", response_model=S.TokenOut, tags=["auth"])
-def login(data: S.LoginIn, db: Session = Depends(get_db)):
+def login(data: S.LoginIn, request: Request, db: Session = Depends(get_db)):
+    request.state.audit_user = data.email.lower()
     user = db.scalars(select(User).where(func.lower(User.email) == data.email.lower())).first()
     if not user or not user.active or not verify_password(data.password, user.hashed_password):
         raise HTTPException(401, "Incorrect email or password")

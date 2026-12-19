@@ -63,6 +63,10 @@
   RemoteApi.prototype.createInquiry = function (d) { return this._req('POST', '/public/inquiries', d); };
   RemoteApi.prototype.inquiries = function () { return this._req('GET', '/inquiries'); };
   RemoteApi.prototype.updateInquiry = function (id, status) { return this._req('PATCH', '/inquiries/' + id, { status: status }); };
+  RemoteApi.prototype.adminOverview = function () { return this._req('GET', '/admin/overview'); };
+  RemoteApi.prototype.adminTable = function (name, offset) { return this._req('GET', '/admin/tables/' + encodeURIComponent(name) + '?limit=50&offset=' + (offset || 0)); };
+  RemoteApi.prototype.adminActivity = function () { return this._req('GET', '/admin/activity?limit=200'); };
+  RemoteApi.prototype.ping = function (path) { var t = performance.now(), self = this; return fetch(this.base + path, { headers: this.token ? { Authorization: 'Bearer ' + this.token } : {} }).then(function (r) { return { status: r.status, ms: Math.round(performance.now() - t) }; }).catch(function () { return { status: 0, ms: Math.round(performance.now() - t) }; }); };
   RemoteApi.prototype.startTracking = function (cb) {
     var self = this; this.stopTracking(); this._stop = false;
     if (this.realtime === 'poll') { // serverless hosts: no WebSocket, poll the snapshot
@@ -371,6 +375,60 @@
     if (!i) return Promise.reject(ApiError('Request not found', 404));
     i.status = status; this._save(); return Promise.resolve(clone(i));
   };
+  // ---- backend dashboard (demo mode mirrors the server's admin API) ----
+  var TABLE_MAP = { organizations: null, users: 'users', warehouses: 'warehouses', drop_points: 'drop-points', vehicles: 'vehicles', hazards: 'hazards',
+    closures: 'closures', plans: 'plans', inquiries: 'inquiries', audit_log: 'audit' };
+  function summarise(k, v) {
+    if (v && typeof v === 'object') { if (Array.isArray(v)) return '[' + v.length + ' items]'; var ks = Object.keys(v); return '{' + ks.slice(0, 6).join(', ') + (ks.length > 6 ? '\u2026' : '') + '}'; }
+    return v;
+  }
+  LocalApi.prototype._rows = function (name) {
+    if (name === 'organizations') return [{ id: 1, name: this.db.org }];
+    return (this.db[TABLE_MAP[name]] || []).slice();
+  };
+  LocalApi.prototype.adminOverview = function () {
+    var e = this._need('manage_users'); if (e) return e;
+    var self = this, counts = {}, since = Date.now() - 86400000;
+    Object.keys(TABLE_MAP).forEach(function (t) { counts[t] = self._rows(t).length; });
+    var last = (this.db.audit || []).filter(function (a) { return Date.parse(a.at) >= since; });
+    function group(fn) { var o = {}; last.forEach(function (a) { var k = fn(a); o[k] = (o[k] || 0) + 1; }); return o; }
+    return Promise.resolve({ server_time: new Date().toISOString(), instance_uptime_s: Math.round(performance.now() / 1000), python: '\u2013', host: 'Browser (demo mode)',
+      database: { engine: 'localStorage', host: 'this browser', name: KEY, ping_ms: 0, tables: Object.keys(TABLE_MAP).sort() }, counts: counts,
+      settings: { tracking_mode: 'browser simulation', demo_loop: true, seed_demo: true, cors_origins: ['n/a'], osrm_routing: false, avg_speed_kmh: 65, sim_speedup: 120, token_minutes: 0 },
+      activity_24h: { changes: last.length, errors: last.filter(function (a) { return a.status >= 400; }).length,
+        by_user: group(function (a) { return a.user || 'public'; }), by_area: group(function (a) { return a.path.split('/')[2] || a.path; }) } });
+  };
+  LocalApi.prototype.adminTable = function (name, offset) {
+    var e = this._need('manage_users'); if (e) return e;
+    if (!(name in TABLE_MAP)) return Promise.reject(ApiError('Unknown table', 404));
+    var rows = this._rows(name).sort(function (a, b) { return (b.id || 0) - (a.id || 0); }), cols = [];
+    rows.forEach(function (r) { Object.keys(r).forEach(function (k) { if (k !== 'password' && cols.indexOf(k) < 0) cols.push(k); }); });
+    offset = offset || 0;
+    return Promise.resolve({ table: name, columns: cols, total: rows.length, offset: offset,
+      rows: rows.slice(offset, offset + 50).map(function (r) { var o = {}; cols.forEach(function (c) { o[c] = summarise(c, r[c]); }); return o; }) });
+  };
+  LocalApi.prototype.adminActivity = function () { var e = this._need('manage_users'); if (e) return e; return Promise.resolve(clone((this.db.audit || []).slice(0, 200))); };
+  LocalApi.prototype.ping = function () { return Promise.resolve({ status: 200, ms: 0 }); };
+  // Record changes in a local activity log, like the server's audit_log table.
+  [['create', 'POST', function (a) { return '/api/' + a[0]; }], ['update', 'PUT', function (a) { return '/api/' + a[0] + '/' + a[1]; }],
+   ['remove', 'DELETE', function (a) { return '/api/' + a[0] + '/' + a[1]; }], ['createPlan', 'POST', function () { return '/api/plans'; }],
+   ['planAction', 'POST', function (a) { return '/api/plans/' + a[0] + '/' + a[1]; }], ['createUser', 'POST', function () { return '/api/users'; }],
+   ['updateUser', 'PATCH', function (a) { return '/api/users/' + a[0]; }], ['deleteUser', 'DELETE', function (a) { return '/api/users/' + a[0]; }],
+   ['createInquiry', 'POST', function () { return '/api/public/inquiries'; }], ['updateInquiry', 'PATCH', function (a) { return '/api/inquiries/' + a[0]; }],
+   ['login', 'POST', function () { return '/api/auth/login'; }]].forEach(function (w) {
+    var orig = LocalApi.prototype[w[0]];
+    LocalApi.prototype[w[0]] = function () {
+      var self = this, args = arguments, t0 = performance.now();
+      function log(status) {
+        self.db.audit = self.db.audit || [];
+        self.db.audit.unshift({ id: (self.db.audit[0] ? self.db.audit[0].id : 0) + 1, at: new Date().toISOString(), user: self.user ? self.user.email : '',
+          method: w[1], path: w[2](args), status: status, ms: Math.round(performance.now() - t0) });
+        self.db.audit = self.db.audit.slice(0, 500); self._save();
+      }
+      return orig.apply(this, args).then(function (r) { log(w[0].indexOf('create') === 0 ? 201 : w[1] === 'DELETE' ? 204 : 200); return r; },
+        function (err) { log(err.status || 400); throw err; });
+    };
+  });
   // Simulated tracking: each tick moves vehicles along their active plan (120x real speed).
   LocalApi.prototype.startTracking = function (cb) {
     var self = this; this.stopTracking();

@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TerraFleet Backend Dashboard</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23F26B1D'/%3E%3Cpath d='M7 21h12V11H7zM19 14h4l3 4v3h-7z' fill='%23fff'/%3E%3Ccircle cx='11' cy='22' r='2.4' fill='%230B2545'/%3E%3Ccircle cx='22' cy='22' r='2.4' fill='%230B2545'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700;800&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="css/admin.css?v=20261219c">
+</head>
+<body>
+<section class="login" id="login" hidden>
+  <form class="login-card" id="loginForm" novalidate>
+    <a class="brand" href="index.html"><span class="mark" aria-hidden="true"></span>TerraFleet</a>
+    <h1>Backend dashboard</h1>
+    <p class="muted">Administrators only. Use the same account as the dispatch console.</p>
+    <label>Email<input id="lEmail" type="email" autocomplete="username"></label>
+    <label>Password<input id="lPass" type="password" autocomplete="current-password"></label>
+    <p class="err" id="lErr" role="alert"></p>
+    <button class="btn primary" type="submit">Sign in</button>
+    <p class="muted small" id="lMode"></p>
+  </form>
+</section>
+
+<div class="shell" id="shell" hidden>
+  <aside class="side">
+    <a class="brand" href="index.html"><span class="mark" aria-hidden="true"></span>TerraFleet</a>
+    <p class="side-sub">Backend</p>
+    <nav aria-label="Dashboard sections">
+      <a href="#overview" data-v="overview">Overview</a>
+      <a href="#database" data-v="database">Database</a>
+      <a href="#activity" data-v="activity">Activity log</a>
+      <a href="#api" data-v="api">API health</a>
+      <a href="#settings" data-v="settings">Configuration</a>
+    </nav>
+    <div class="side-foot">
+      <a href="app.html">Dispatch console</a>
+      <a href="index.html">Public website</a>
+      <a id="docsLink" href="#" target="_blank" rel="noopener">API docs</a>
+      <button class="link" id="logout">Sign out</button>
+    </div>
+  </aside>
+  <main class="main">
+    <header class="top">
+      <div><h1 id="title">Overview</h1><p class="muted" id="subtitle"></p></div>
+      <div class="top-r">
+        <span class="pill" id="conn"></span>
+        <label class="auto"><input type="checkbox" id="auto" checked> Auto-refresh</label>
+        <button class="btn" id="refresh">Refresh</button>
+      </div>
+    </header>
+    <div id="view" aria-live="polite"></div>
+  </main>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="vendor/turf.min.js"></script>
+<script src="js/config.js?v=20261219c"></script>
+<script src="js/seed.js?v=20261219c"></script>
+<script src="js/geo.js?v=20261219c"></script>
+<script src="js/api.js?v=20261219c"></script>
+<script src="js/admin.js?v=20261219c"></script>
+</body>
+</html>

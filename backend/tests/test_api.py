@@ -190,3 +190,22 @@ def test_on_request_tracking_and_demo_loop(client, monkeypatch):
     with SessionLocal() as db:
         p = db.query(Plan).filter_by(code="P-1002").one()
         assert p.status == "active" and p.route.get("demo_loop")
+
+
+def test_admin_dashboard(client):
+    h = token(client)
+    client.post("/api/warehouses", json={"code": "WH-77", "name": "Audit Yard", "lat": 30, "lng": -95}, headers=h)
+    ov = client.get("/api/admin/overview", headers=h).json()
+    assert ov["database"]["engine"] == "sqlite" and ov["counts"]["warehouses"] >= 4
+    assert "audit_log" in ov["database"]["tables"] and ov["activity_24h"]["changes"] >= 1
+    act = client.get("/api/admin/activity", headers=h).json()
+    assert act[0]["method"] in ("POST", "PUT", "PATCH", "DELETE") and act[0]["user"]
+    assert act[0]["at"].endswith("+00:00")
+    assert any(a["path"] == "/api/auth/login" and a["user"] == "admin@terrafleet.io" for a in act)
+    users = client.get("/api/admin/tables/users", headers=h).json()
+    assert "hashed_password" not in users["columns"] and users["total"] >= 3
+    plans = client.get("/api/admin/tables/plans?limit=5", headers=h).json()
+    assert isinstance(plans["rows"][0]["route"], str)
+    assert client.get("/api/admin/tables/secrets", headers=h).status_code == 404
+    d = token(client, "dispatch@terrafleet.io", "Dispatch@123")
+    assert client.get("/api/admin/overview", headers=d).status_code == 403
