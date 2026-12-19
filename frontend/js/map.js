@@ -1,4 +1,4 @@
-/* TerraFleet map: Esri satellite basemap, operational layers, pick/draw tools. */
+/* TerraFleet map: US-wide high-resolution satellite basemap, road network overlay, operational layers, pick/draw tools. */
 (function () {
   'use strict';
   var TF = (window.TF = window.TF || {});
@@ -26,18 +26,63 @@
   function divIcon(html, w, h, ax, ay) { return L.divIcon({ className: 'mk', html: html, iconSize: [w, h], iconAnchor: [ax, ay] }); }
   function vehColor(st) { return st === 'delayed' ? C.amber : st === 'maintenance' ? C.red : st === 'idle' ? '#cfd8e0' : C.green; }
 
+  /* United States coverage: whole country plus regional jump extents [[south, west], [north, east]]. */
+  var USA = [[24.4, -125.0], [49.4, -66.9]];
+  var US_LIMITS = [[5, -190], [75, -45]];
+  var REGIONS = {
+    usa: { name: 'United States (lower 48)', b: USA },
+    northeast: { name: 'Northeast', b: [[38.8, -80.6], [47.5, -66.9]] },
+    southeast: { name: 'Southeast', b: [[24.4, -91.7], [39.5, -75.4]] },
+    midwest: { name: 'Midwest', b: [[36.0, -104.1], [49.4, -80.5]] },
+    gulf: { name: 'Texas & Gulf Coast', b: [[25.8, -106.7], [36.6, -88.0]] },
+    mountain: { name: 'Mountain West', b: [[36.9, -117.3], [49.0, -102.0]] },
+    southwest: { name: 'Southwest', b: [[31.3, -120.0], [37.1, -103.0]] },
+    pacific: { name: 'California & Pacific Coast', b: [[32.5, -124.5], [42.0, -114.1]] },
+    northwest: { name: 'Pacific Northwest', b: [[42.0, -124.8], [49.0, -116.5]] },
+    alaska: { name: 'Alaska', b: [[51.2, -170.0], [71.4, -129.9]] },
+    hawaii: { name: 'Hawaii', b: [[18.9, -160.3], [22.3, -154.8]] }
+  };
+  var HD = (window.devicePixelRatio || 1) > 1.25;
+
+  /* Shared tile options: big keep-buffer, cross-origin and fades so panning and zooming stay smooth. */
+  function tiles(url, o) {
+    var base = { maxZoom: 21, keepBuffer: 8, updateWhenZooming: false, updateWhenIdle: false, crossOrigin: true, className: '' };
+    for (var k in o) base[k] = o[k];
+    return L.tileLayer(url, base);
+  }
+
   TF.Map = {
     C: C,
+    REGIONS: REGIONS,
     init: function (el) {
-      map = L.map(el, { zoomControl: false, worldCopyJump: true, minZoom: 2, maxZoom: 19 }).setView([30.6, -94.2], 6);
+      map = L.map(el, {
+        zoomControl: false, worldCopyJump: false, minZoom: 3, maxZoom: 21,
+        zoomSnap: 0.5, zoomDelta: 0.5, wheelPxPerZoomLevel: 100, wheelDebounceTime: 25,
+        inertia: true, inertiaDeceleration: 2600, easeLinearity: 0.2,
+        maxBounds: US_LIMITS, maxBoundsViscosity: 0.7, fadeAnimation: true, zoomAnimation: true, markerZoomAnimation: true
+      }).fitBounds(USA, { animate: false });
       L.control.zoom({ position: 'bottomleft' }).addTo(map);
-      L.control.scale({ position: 'bottomleft', imperial: false }).addTo(map);
-      var img = function () { return L.tileLayer(ESRI + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, maxNativeZoom: 19, attribution: ATTR }); };
-      var places = function (op) { return L.tileLayer(ESRI + 'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, opacity: op || 1, pane: 'overlayPane' }); };
-      var roads = function () { return L.tileLayer(ESRI + 'Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, className: 'roads', attribution: 'Roads &copy; Esri' }); };
-      bases.satellite = L.layerGroup([img()]);
-      bases.hybrid = L.layerGroup([img(), roads(), places()]);
-      bases.black = L.layerGroup([roads(), places(0.55)]);
+      L.control.scale({ position: 'bottomleft', imperial: true, metric: true, maxWidth: 140 }).addTo(map);
+
+      /* Imagery: Esri World Imagery (Maxar / NAIP across the US). On high-DPI screens the next zoom level is
+         loaded at half size, so the picture stays sharp instead of being stretched. */
+      var imagery = function () {
+        return tiles(ESRI + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', { detectRetina: HD, maxNativeZoom: HD ? 18 : 19,
+          attribution: ATTR, className: 'imagery' });
+      };
+      bases.satellite = L.layerGroup([imagery()]);
+      bases.streets = L.layerGroup([tiles(ESRI + 'World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 19, attribution: 'Streets &copy; Esri, HERE, Garmin, USGS' })]);
+      bases.dark = L.layerGroup([tiles(ESRI + 'Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 16, attribution: 'Base &copy; Esri, HERE, Garmin' })]);
+      bases.hybrid = bases.satellite; bases.black = bases.dark; // older saved choices
+
+      /* Road infrastructure and place names as overlays that work on every basemap. */
+      map.createPane('roadPane').style.zIndex = 250;
+      map.createPane('labelPane').style.zIndex = 260;
+      map.getPane('roadPane').style.pointerEvents = 'none';
+      map.getPane('labelPane').style.pointerEvents = 'none';
+      L_.roads = tiles(ESRI + 'Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { pane: 'roadPane', maxNativeZoom: 19, className: 'roads', attribution: 'Roads &copy; Esri, HERE, USDOT' }).addTo(map);
+      L_.labels = tiles(ESRI + 'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { pane: 'labelPane', maxNativeZoom: 19, className: 'places' }).addTo(map);
+
       map.createPane('hazardPane').style.zIndex = 410;
       map.createPane('routePane').style.zIndex = 420;
       L_.hazards = L.layerGroup().addTo(map);
@@ -54,15 +99,39 @@
         if (picking) { var cb = picking; TF.Map.stopPick(); cb(e.latlng); }
         else if (drawing) { drawing.pts.push([e.latlng.lng, e.latlng.lat]); drawing.redraw(); }
       });
+      this._wireTools();
       return map;
     },
     map: function () { return map; },
     setBase: function (name) {
+      if (!bases[name]) name = 'satellite';
       Object.keys(bases).forEach(function (k) { map.removeLayer(bases[k]); });
       bases[name].addTo(map);
-      map.getContainer().classList.toggle('base-black', name === 'black');
+      var c = map.getContainer();
+      c.classList.toggle('base-dark', bases[name] === bases.dark);
+      c.classList.toggle('base-streets', name === 'streets');
+    },
+    /* Jump to the whole USA or one region. */
+    region: function (key) {
+      var r = REGIONS[key] || REGIONS.usa;
+      map.flyToBounds(r.b, { duration: 0.9, easeLinearity: 0.2, padding: [30, 30] });
     },
     toggle: function (layer, on) { if (L_[layer]) { if (on) map.addLayer(L_[layer]); else map.removeLayer(L_[layer]); } },
+    _wireTools: function () {
+      var sel = document.getElementById('regionSelect'), usa = document.getElementById('fitUsa'), coords = document.getElementById('coords');
+      if (sel) {
+        sel.innerHTML = '<option value="">Jump to region\u2026</option>' + Object.keys(REGIONS).map(function (k) { return '<option value="' + k + '">' + esc(REGIONS[k].name) + '</option>'; }).join('');
+        sel.onchange = function () { if (sel.value) TF.Map.region(sel.value); sel.value = ''; };
+      }
+      if (usa) usa.onclick = function () { TF.Map.region('usa'); };
+      if (coords) {
+        var show = function (ll) {
+          coords.textContent = (ll ? Math.abs(ll.lat).toFixed(5) + '\u00b0' + (ll.lat >= 0 ? 'N' : 'S') + '  ' + Math.abs(ll.lng).toFixed(5) + '\u00b0' + (ll.lng >= 0 ? 'E' : 'W') + '  \u00b7  ' : '') + 'Zoom ' + map.getZoom().toFixed(1);
+        };
+        map.on('mousemove', function (e) { show(e.latlng); });
+        map.on('zoomend', function () { show(null); }); show(null);
+      }
+    },
 
     renderPlaces: function (warehouses, drops, dropState, onClick) {
       L_.warehouses.clearLayers(); L_.drops.clearLayers();

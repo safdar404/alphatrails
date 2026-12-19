@@ -7,10 +7,12 @@
 <meta name="description" content="TerraFleet: logistics GIS platform for warehouses, drop points, fleet tracking, weather hazards and route diversions on high-resolution satellite imagery.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23F26B1D'/%3E%3Cpath d='M7 21h12V11H7zM19 14h4l3 4v3h-7z' fill='%23fff'/%3E%3Ccircle cx='11' cy='22' r='2.4' fill='%23081016'/%3E%3Ccircle cx='22' cy='22' r='2.4' fill='%23081016'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://server.arcgisonline.com" crossorigin>
+<link rel="preconnect" href="https://services.arcgisonline.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="vendor/leaflet.css">
 <link rel="stylesheet" href="vendor/MarkerCluster.css">
-<link rel="stylesheet" href="css/app.css?v=20261219c">
+<link rel="stylesheet" href="css/app.css?v=20261219d">
 </head>
 <body>
 <div id="map" aria-label="Map"></div>
@@ -68,21 +70,32 @@
 <aside id="summary" class="summary" hidden></aside>
 
 <div id="mapTools" class="map-tools" hidden>
-  <div class="seg" role="group" aria-label="Basemap">
-    <button data-base="satellite" class="on">Satellite</button>
-    <button data-base="hybrid">Labels</button>
-    <button data-base="black">Black</button>
+  <div class="tool-row">
+    <select id="regionSelect" class="tool select" aria-label="Jump to a US region"></select>
+    <button id="fitUsa" class="tool" title="Show the whole United States">USA</button>
+    <button id="fitAll" class="tool" title="Fit all operations">Fit all</button>
   </div>
-  <details class="layers">
-    <summary>Layers</summary>
-    <label><input type="checkbox" data-layer="warehouses" checked> Warehouses</label>
-    <label><input type="checkbox" data-layer="drops" checked> Drop points</label>
-    <label><input type="checkbox" data-layer="vehicles" checked> Vehicles</label>
-    <label><input type="checkbox" data-layer="routes" checked> Routes</label>
-    <label><input type="checkbox" data-layer="hazards" checked> Weather &amp; hazards</label>
-    <label><input type="checkbox" data-layer="closures" checked> Road closures</label>
-  </details>
-  <button id="fitAll" class="tool" title="Fit all">Fit all</button>
+  <div class="tool-row">
+    <div class="seg" role="group" aria-label="Basemap">
+      <button data-base="satellite" class="on" title="High-resolution satellite imagery">Satellite</button>
+      <button data-base="streets" title="Street map">Streets</button>
+      <button data-base="dark" title="Dark canvas">Dark</button>
+    </div>
+    <details class="layers">
+      <summary>Layers</summary>
+      <p class="layers-h">Base overlays</p>
+      <label><input type="checkbox" data-layer="roads" checked> Road network</label>
+      <label><input type="checkbox" data-layer="labels" checked> Place names &amp; borders</label>
+      <p class="layers-h">Operations</p>
+      <label><input type="checkbox" data-layer="warehouses" checked> Warehouses</label>
+      <label><input type="checkbox" data-layer="drops" checked> Drop points</label>
+      <label><input type="checkbox" data-layer="vehicles" checked> Vehicles</label>
+      <label><input type="checkbox" data-layer="routes" checked> Routes</label>
+      <label><input type="checkbox" data-layer="hazards" checked> Weather &amp; hazards</label>
+      <label><input type="checkbox" data-layer="closures" checked> Road closures</label>
+    </details>
+  </div>
+  <div id="coords" class="coords" aria-live="off"></div>
 </div>
 
 <div id="pickHint" class="pick-hint" hidden></div>
@@ -93,11 +106,11 @@
 <script src="vendor/leaflet.markercluster.js"></script>
 <script src="vendor/leaflet.polylineDecorator.js"></script>
 <script src="vendor/turf.min.js"></script>
-<script src="js/config.js?v=20261219c"></script>
-<script src="js/seed.js?v=20261219c"></script>
-<script src="js/geo.js?v=20261219c"></script>
-<script src="js/api.js?v=20261219c"></script>
-<script src="js/map.js?v=20261219c"></script>
-<script src="js/app.js?v=20261219c"></script>
+<script src="js/config.js?v=20261219d"></script>
+<script src="js/seed.js?v=20261219d"></script>
+<script src="js/geo.js?v=20261219d"></script>
+<script src="js/api.js?v=20261219d"></script>
+<script src="js/map.js?v=20261219d"></script>
+<script src="js/app.js?v=20261219d"></script>
 </body>
 </html>
