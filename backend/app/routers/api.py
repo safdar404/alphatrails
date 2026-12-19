@@ -369,21 +369,32 @@ def public_track(code: str, request: Request, db: Session = Depends(get_db)):
     wh = db.get(Warehouse, p.warehouse_id)
     eta = plan_eta(p, settings.avg_speed_kmh)
     names = {d.id: d.name for d in db.scalars(select(DropPoint).where(DropPoint.id.in_(p.stop_ids or [0]))).all()}
-    pos = None
-    if p.status == "active" and route.get("final"):
-        at, _ = point_at_km(route["final"], p.progress_km)
-        pos = {"lat": round(at[1], 2), "lng": round(at[0], 2)}
+    pos, path = None, None
+    if route.get("final"):
+        line = route["final"]
+        if p.status == "active":
+            at, heading = point_at_km(line, p.progress_km)
+            v = db.get(Vehicle, p.vehicle_id) if p.vehicle_id else None
+            pos = {"lat": round(at[1], 6), "lng": round(at[0], 6), "heading": round(heading, 1),
+                   "speed_kmh": round(v.speed_kmh or 0, 1) if v else 0, "vehicle": v.code if v else None,
+                   "vehicle_name": v.name if v else None, "progress_km": round(p.progress_km, 2)}
+        # road geometry of the run (lightly simplified) so the map can draw the route the truck is driving
+        path = [[round(x, 5), round(y, 5)] for x, y in LineString(line).simplify(0.0001, preserve_topology=False).coords]
     stops = []
+    coords = {d.id: (d.lat, d.lng) for d in db.scalars(select(DropPoint).where(DropPoint.id.in_(p.stop_ids or [0]))).all()}
     for leg in route.get("legs", []):
         if leg.get("to_id") is None:
             continue
         done = p.status == "completed" or leg["to_id"] in eta["completed"] or (p.status == "active" and leg["end_km"] <= p.progress_km)
         e = next((x["eta"] for x in eta["etas"] if x["stop_id"] == leg["to_id"]), None)
-        stops.append({"code": leg["to"], "name": names.get(leg["to_id"], leg["to"]), "delivered": bool(done), "eta": None if done else e})
+        ll = coords.get(leg["to_id"])
+        stops.append({"code": leg["to"], "name": names.get(leg["to_id"], leg["to"]), "delivered": bool(done), "eta": None if done else e,
+                      "lat": ll[0] if ll else None, "lng": ll[1] if ll else None, "km": leg.get("end_km")})
     diverted = [d["around"] for d in route.get("diversions", [])]
     return {"code": p.code, "status": p.status, "origin": wh.name if wh else "", "pct": 100.0 if p.status == "completed" else eta["pct"],
             "next_stop": names.get(next((x["stop_id"] for x in eta["etas"]), None)), "stops": stops, "position": pos,
-            "diverted_around": diverted, "distance_km": route.get("metrics", {}).get("final_km")}
+            "diverted_around": diverted, "distance_km": route.get("metrics", {}).get("final_km"), "path": path,
+            "origin_point": {"lat": wh.lat, "lng": wh.lng} if wh else None}
 
 
 @router.post("/public/inquiries", status_code=201, tags=["public"])

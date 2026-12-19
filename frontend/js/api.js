@@ -371,15 +371,19 @@
     var p = this.db.plans.filter(function (x) { return x.code.toUpperCase() === c; })[0];
     if (!p) return Promise.reject(ApiError('No shipment found with that tracking number', 404));
     var r = p.route || {}, e = this._eta(p), w = this._find('warehouses', p.warehouse_id), pos = null;
-    if (p.status === 'active' && r.final) { var at = TF.geo.pointAtKm(r.final, p.progress_km).pos; pos = { lat: +at[1].toFixed(2), lng: +at[0].toFixed(2) }; }
+    if (p.status === 'active' && r.final) {
+      var pa = TF.geo.pointAtKm(r.final, p.progress_km), veh = this._find('vehicles', p.vehicle_id);
+      pos = { lat: pa.pos[1], lng: pa.pos[0], heading: pa.heading, speed_kmh: veh ? veh.speed_kmh : 0, vehicle: veh ? veh.code : null, vehicle_name: veh ? veh.name : null, progress_km: p.progress_km };
+    }
     var stops = (r.legs || []).filter(function (l) { return l.to_id != null; }).map(function (l) {
       var d = self._find('drop-points', l.to_id), done = p.status === 'completed' || e.completed.indexOf(l.to_id) >= 0 || (p.status === 'active' && l.end_km <= p.progress_km);
       var eta = e.etas.filter(function (x) { return x.stop_id === l.to_id; })[0];
-      return { code: l.to, name: d ? d.name : l.to, delivered: done, eta: done ? null : (eta ? eta.eta : null) };
+      return { code: l.to, name: d ? d.name : l.to, delivered: done, eta: done ? null : (eta ? eta.eta : null), lat: d ? d.lat : null, lng: d ? d.lng : null, km: l.end_km };
     });
     var next = e.etas[0] ? this._find('drop-points', e.etas[0].stop_id) : null;
     return Promise.resolve({ code: p.code, status: p.status, origin: w ? w.name : '', pct: p.status === 'completed' ? 100 : e.pct, next_stop: next ? next.name : null,
-      stops: stops, position: pos, diverted_around: (r.diversions || []).map(function (d) { return d.around; }), distance_km: (r.metrics || {}).final_km });
+      stops: stops, position: pos, diverted_around: (r.diversions || []).map(function (d) { return d.around; }), distance_km: (r.metrics || {}).final_km,
+      path: r.final || null, origin_point: w ? { lat: w.lat, lng: w.lng } : null });
   };
   LocalApi.prototype.createInquiry = function (d) {
     if (!d.name || !String(d.name).trim()) return Promise.reject(ApiError('name: field required', 422));

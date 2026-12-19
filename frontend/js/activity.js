@@ -53,3 +53,20 @@
     }).join('');
   };
 })();
+
+/* Top-down semi truck (cab + trailer) pointing north; rotate the wrapper by the heading. */
+(function () {
+  var TF = (window.TF = window.TF || {});
+  TF.truckSvg = function (color, w) {
+    w = w || 14;
+    return '<svg class="tf-truck-svg" width="' + w + '" height="' + (w * 2) + '" viewBox="0 0 24 48" aria-hidden="true">' +
+      '<rect x="3.5" y="16" width="17" height="30" rx="2.5" fill="#eef2f6" stroke="#0b1622" stroke-width="1.5"/>' +
+      '<path d="M5 22h14M5 28h14M5 34h14" stroke="#c5ced8" stroke-width="1"/>' +
+      '<rect x="3.5" y="41" width="17" height="3.5" fill="' + color + '"/>' +
+      '<rect x="10.5" y="12.5" width="3" height="4" fill="#0b1622"/>' +
+      '<path d="M6 13.5V6.5C6 4 8 2 10.5 2h3C16 2 18 4 18 6.5v7z" fill="' + color + '" stroke="#0b1622" stroke-width="1.5"/>' +
+      '<path d="M7.6 5.4h8.8l-.9 3.2H8.5z" fill="#0b1622" opacity=".85"/>' +
+      '<rect x="4" y="7" width="1.8" height="3.2" rx=".6" fill="#0b1622"/><rect x="18.2" y="7" width="1.8" height="3.2" rx=".6" fill="#0b1622"/>' +
+      '</svg>';
+  };
+})();

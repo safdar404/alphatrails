@@ -15,9 +15,7 @@
     warehouse: '<svg width="30" height="30" viewBox="0 0 24 24"><rect x="1" y="1" width="22" height="22" rx="4" fill="#000" stroke="#fff" stroke-width="1.6"/><path d="M4.5 11L12 5.5 19.5 11v7.5h-15z M8.5 18.5v-5h7v5" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>',
     pin: function (fill) { return '<svg width="28" height="34" viewBox="0 0 24 30"><path d="M12 29s-9-9.6-9-16a9 9 0 0118 0c0 6.4-9 16-9 16z" fill="#000" stroke="#fff" stroke-width="1.6"/><circle cx="12" cy="12" r="4" fill="' + fill + '"/></svg>'; },
     truck: function (color, heading) {
-      return '<div style="transform:rotate(' + ((heading || 0) - 90) + 'deg);width:34px;height:34px;display:grid;place-items:center">' +
-        '<svg width="34" height="22" viewBox="0 0 34 22"><rect x="1" y="3" width="20" height="13" rx="2" fill="#000" stroke="' + color + '" stroke-width="2"/>' +
-        '<path d="M21 7h6l5 5v4H21z" fill="#000" stroke="' + color + '" stroke-width="2" stroke-linejoin="round"/><circle cx="8" cy="18" r="2.6" fill="' + color + '"/><circle cx="26" cy="18" r="2.6" fill="' + color + '"/></svg></div>';
+      return '<div class="veh-t" style="--c:' + color + '"><i></i><b style="transform:rotate(' + (heading || 0) + 'deg)">' + TF.truckSvg(color, 14) + '</b></div>';
     },
     x: '<svg width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#ff4d4d" stroke="#000" stroke-width="1.5"/><path d="M8 8l8 8M16 8l-8 8" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>'
   };

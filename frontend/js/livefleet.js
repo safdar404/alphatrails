@@ -11,8 +11,8 @@
   function color(st) { return st === 'delayed' ? '#ffc83d' : st === 'en_route' ? '#3ddc84' : st === 'maintenance' ? '#ff4d4d' : '#9aa4ad'; }
   function icon(t) {
     var c = color(t.status), moving = !!t.plan;
-    return L.divIcon({ className: 'lf-truck' + (moving ? '' : ' idle'), iconSize: [18, 18], iconAnchor: [9, 9],
-      html: '<span style="--c:' + c + ';transform:rotate(' + (t.heading || 0) + 'deg)">' + (moving ? '<svg viewBox="0 0 20 20"><path d="M10 2l6 15-6-3.5L4 17z"/></svg>' : '') + '</span>' });
+    return L.divIcon({ className: 'lf-truck' + (moving ? '' : ' idle'), iconSize: [30, 30], iconAnchor: [15, 15],
+      html: '<span class="lf-t" style="--c:' + c + '"><i class="lf-halo"></i><b style="transform:rotate(' + (t.heading || 0) + 'deg)">' + TF.truckSvg(c, moving ? 11 : 9) + '</b></span>' });
   }
   function fmtEta(iso) { try { return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } }
 

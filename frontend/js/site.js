@@ -62,8 +62,9 @@
     }).catch(function () { $('#statsNote').textContent = 'Live figures are unavailable right now.'; });
   }
 
-  /* tracking */
-  var trMap = null, trMarker = null;
+  /* tracking: live truck position at street level, the road route and every stop */
+  var trMap = null, trLayers = null, trMarker = null, trCode = null, trTimer = null, trFollow = true, trAnim = null;
+  var ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
   function track(code) {
     var msg = $('#trackMsg'); msg.className = 'form-msg'; msg.textContent = '';
     if (!api) { msg.textContent = 'Connecting\u2026'; setTimeout(function () { track(code); }, 400); return; }
@@ -71,38 +72,111 @@
     if (!code) { msg.className = 'form-msg err'; msg.textContent = 'Enter a tracking number.'; return; }
     if (!/^[A-Za-z0-9-]{2,20}$/.test(code)) { msg.className = 'form-msg err'; msg.textContent = 'Tracking numbers use letters, digits and hyphens, e.g. P-1001.'; return; }
     msg.textContent = 'Looking up ' + code.toUpperCase() + '\u2026';
+    clearInterval(trTimer);
     api.track(code).then(function (t) {
       msg.textContent = '';
-      var box = $('#trackResult'); box.hidden = false;
-      $('#trCode').textContent = t.code;
-      var st = $('#trStatus'); st.className = 'pill ' + t.status; st.textContent = { active: 'In transit', planned: 'Booked', completed: 'Delivered', cancelled: 'Cancelled' }[t.status] || t.status;
-      $('#trBar').style.width = Math.max(2, Math.min(100, t.pct)) + '%';
-      var done = t.stops.filter(function (s) { return s.delivered; }).length;
-      $('#trLine').textContent = Math.round(t.pct) + '% complete \u00b7 ' + done + ' of ' + t.stops.length + ' stops delivered \u00b7 from ' + t.origin +
-        (t.diverted_around.length ? ' \u00b7 rerouted around ' + t.diverted_around.join(', ') : '');
-      var nextMarked = false;
-      $('#trStops').innerHTML = t.stops.map(function (s) {
-        var cls = s.delivered ? 'done' : (!nextMarked && t.status === 'active' ? (nextMarked = true, 'next') : '');
-        return '<li class="' + cls + '"><div><b>' + esc(s.name) + '</b></div><span>' + (s.delivered ? 'Delivered' : s.eta ? 'ETA ' + esc(fmtTime(s.eta)) : 'Scheduled') + '</span></li>';
-      }).join('');
-      showMap(t);
-      box.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
+      trCode = t.code; trFollow = true; setFollow(true);
+      renderTrack(t, true);
+      $('#trackResult').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
+      trTimer = setInterval(refreshTrack, 5000);
     }).catch(function (e) { msg.className = 'form-msg err'; msg.textContent = e.status === 404 ? 'We could not find ' + code.toUpperCase() + '. Check the number and try again.' : (e.message || 'Tracking is unavailable right now.'); $('#trackResult').hidden = true; });
   }
-  function showMap(t) {
-    var el = $('#trMap');
-    if (!t.position) { el.hidden = true; return; }
-    el.hidden = false;
-    if (!trMap) {
-      trMap = L.map(el, { zoomControl: true, attributionControl: true, scrollWheelZoom: false, maxZoom: 18 });
-      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18, attribution: 'Imagery &copy; Esri, Maxar, Earthstar Geographics' }).addTo(trMap);
-      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 }).addTo(trMap);
+  function refreshTrack() {
+    if (!trCode || document.hidden || $('#trackResult').hidden) return;
+    api.track(trCode).then(function (t) { if (t.code === trCode) renderTrack(t, false); }).catch(function () {});
+  }
+  function renderTrack(t, first) {
+    var box = $('#trackResult'); box.hidden = false;
+    $('#trCode').textContent = t.code;
+    var st = $('#trStatus'); st.className = 'pill ' + t.status; st.textContent = { active: 'In transit', planned: 'Booked', completed: 'Delivered', cancelled: 'Cancelled' }[t.status] || t.status;
+    $('#trBar').style.width = Math.max(2, Math.min(100, t.pct)) + '%';
+    var done = t.stops.filter(function (s) { return s.delivered; }).length;
+    var mi = t.distance_km ? ' \u00b7 ' + Math.round(t.distance_km * 0.621371).toLocaleString() + ' mi by road' : '';
+    $('#trLine').textContent = Math.round(t.pct) + '% complete \u00b7 ' + done + ' of ' + t.stops.length + ' stops delivered \u00b7 from ' + t.origin + mi +
+      (t.diverted_around.length ? ' \u00b7 detour around ' + t.diverted_around.join(', ') : '');
+    var nextMarked = false;
+    $('#trStops').innerHTML = t.stops.map(function (s) {
+      var cls = s.delivered ? 'done' : (!nextMarked && t.status === 'active' ? (nextMarked = true, 'next') : '');
+      return '<li class="' + cls + '"><div><b>' + esc(s.name) + '</b></div><span>' + (s.delivered ? 'Delivered' : s.eta ? 'ETA ' + esc(fmtTime(s.eta)) : 'Scheduled') + '</span></li>';
+    }).join('');
+    showMap(t, first);
+    if (t.status !== 'active') clearInterval(trTimer);
+  }
+  function setFollow(on) { trFollow = on; var b = $('#trFollow'); if (b) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); } }
+  function splitPath(path, km) {
+    var done = [path[0]], acc = 0;
+    for (var i = 0; i < path.length - 1; i++) {
+      var seg = TF.geo.km(path[i], path[i + 1]);
+      if (acc + seg >= km) { var f = seg ? (km - acc) / seg : 0, p = [path[i][0] + (path[i + 1][0] - path[i][0]) * f, path[i][1] + (path[i + 1][1] - path[i][1]) * f]; done.push(p); return [done, [p].concat(path.slice(i + 1))]; }
+      acc += seg; done.push(path[i + 1]);
     }
-    var icon = L.divIcon({ className: '', iconSize: [34, 34], iconAnchor: [17, 17], html: '<div style="width:34px;height:34px;border-radius:50%;background:#F26B1D;border:3px solid #fff;box-shadow:0 0 0 6px rgba(242,107,29,.35);display:grid;place-items:center"><svg width="18" height="14" viewBox="0 0 34 22"><rect x="1" y="3" width="20" height="13" rx="2" fill="#fff"/><path d="M21 7h6l5 5v4H21z" fill="#fff"/></svg></div>' });
-    if (trMarker) trMap.removeLayer(trMarker);
-    trMarker = L.marker([t.position.lat, t.position.lng], { icon: icon, title: 'Approximate vehicle position' }).addTo(trMap).bindTooltip('Approximate position of ' + esc(t.code));
-    trMap.setView([t.position.lat, t.position.lng], 8);
+    return [done, [path[path.length - 1]]];
+  }
+  function ll(c) { return [c[1], c[0]]; }
+  function showMap(t, first) {
+    var el = $('#trMap'), wrap = $('#trWrap');
+    if (!t.path && !t.position) { wrap.hidden = true; return; }
+    wrap.hidden = false;
+    if (!trMap) {
+      var hd = (window.devicePixelRatio || 1) > 1.25;
+      trMap = L.map(el, { zoomControl: true, scrollWheelZoom: false, maxZoom: 20, zoomSnap: 0.5 });
+      L.tileLayer(ESRI + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: hd ? 18 : 19, detectRetina: hd, attribution: 'Imagery &copy; Esri, Maxar, Earthstar Geographics' }).addTo(trMap);
+      L.tileLayer(ESRI + 'Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: 'Roads &copy; Esri, HERE' }).addTo(trMap);
+      L.tileLayer(ESRI + 'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19 }).addTo(trMap);
+      trLayers = L.layerGroup().addTo(trMap);
+      trMap.on('dragstart', function () { setFollow(false); });
+      $('#trFollow').onclick = function () { setFollow(!trFollow); if (trFollow && trMarker) trMap.flyTo(trMarker.getLatLng(), Math.max(trMap.getZoom(), 17), { duration: 0.8 }); };
+      $('#trWhole').onclick = function () { setFollow(false); var b = trLayers._routeBounds; if (b) trMap.flyToBounds(b, { padding: [30, 30], duration: 0.8 }); };
+    }
+    // route, stops and hub (redrawn each update so delivered stops and the driven part stay current)
+    trLayers.clearLayers();
+    var pos = t.position, path = t.path;
+    if (path && path.length > 1) {
+      var parts = pos ? splitPath(path, pos.progress_km || 0) : [t.status === 'completed' ? path : [path[0]], t.status === 'completed' ? [path[path.length - 1]] : path];
+      L.polyline(parts[0].map(ll), { color: '#9aa4ad', weight: 6, opacity: 0.9 }).addTo(trLayers);
+      L.polyline(parts[1].map(ll), { color: '#0b2545', weight: 8, opacity: 0.55 }).addTo(trLayers);
+      L.polyline(parts[1].map(ll), { color: '#F26B1D', weight: 4.5, opacity: 1 }).addTo(trLayers);
+      trLayers._routeBounds = L.latLngBounds(path.map(ll));
+    }
+    if (t.origin_point) L.marker([t.origin_point.lat, t.origin_point.lng], { icon: L.divIcon({ className: '', iconSize: [16, 16], iconAnchor: [8, 8], html: '<div class="tr-hub"></div>' }), title: t.origin }).bindTooltip(esc(t.origin)).addTo(trLayers);
+    var nextSet = false;
+    t.stops.forEach(function (s, i) {
+      if (s.lat == null) return;
+      var cls = s.delivered ? 'done' : (!nextSet && t.status === 'active' ? (nextSet = true, 'next') : '');
+      L.marker([s.lat, s.lng], { icon: L.divIcon({ className: '', iconSize: [24, 24], iconAnchor: [12, 12], html: '<div class="tr-stop ' + cls + '">' + (i + 1) + '</div>' }), title: s.name })
+        .bindTooltip(esc(s.name) + (s.delivered ? ' \u00b7 delivered' : s.eta ? ' \u00b7 ETA ' + esc(fmtTime(s.eta)) : '')).addTo(trLayers);
+    });
+    // the truck itself
+    var live = $('#trLive');
+    if (!pos) {
+      if (trMarker) { trMap.removeLayer(trMarker); trMarker = null; }
+      live.hidden = true;
+      if (first && trLayers._routeBounds) trMap.fitBounds(trLayers._routeBounds, { padding: [30, 30] });
+    } else {
+      var html = '<div class="tr-truck"><i class="ring"></i><b style="transform:rotate(' + (pos.heading || 0) + 'deg)">' + TF.truckSvg('#F26B1D', 16) + '</b></div>';
+      if (!trMarker || first) {
+        if (trMarker) trMap.removeLayer(trMarker);
+        trMarker = L.marker([pos.lat, pos.lng], { icon: L.divIcon({ className: '', iconSize: [48, 48], iconAnchor: [24, 24], html: html }), zIndexOffset: 1000, title: 'Truck ' + (pos.vehicle || '') }).addTo(trMap);
+        trMap.setView([pos.lat, pos.lng], 17);
+      } else {
+        var b = trMarker.getElement() && trMarker.getElement().querySelector('b'); if (b) b.style.transform = 'rotate(' + (pos.heading || 0) + 'deg)';
+        glide(trMarker, [pos.lat, pos.lng]);
+      }
+      trMarker.bindTooltip((pos.vehicle ? esc(pos.vehicle) + ' ' + esc(pos.vehicle_name || '') + ' \u00b7 ' : '') + Math.round((pos.speed_kmh || 0) * 0.621371) + ' mph', { direction: 'top', offset: [0, -20] });
+      live.hidden = false;
+      $('#trLiveText').textContent = 'Live \u00b7 ' + (pos.vehicle || 'truck') + ' \u00b7 ' + Math.round((pos.speed_kmh || 0) * 0.621371) + ' mph \u00b7 ' + pos.lat.toFixed(5) + ', ' + pos.lng.toFixed(5);
+    }
     setTimeout(function () { trMap.invalidateSize(); }, 60);
+  }
+  function glide(marker, to) {
+    cancelAnimationFrame(trAnim);
+    var from = marker.getLatLng(), t0 = performance.now(), dur = 4800;
+    (function step(now) {
+      var f = Math.min(1, (now - t0) / dur), p = [from.lat + (to[0] - from.lat) * f, from.lng + (to[1] - from.lng) * f];
+      marker.setLatLng(p);
+      if (trFollow) trMap.panTo(p, { animate: false });
+      if (f < 1) trAnim = requestAnimationFrame(step);
+    })(t0);
   }
 
   /* estimate */

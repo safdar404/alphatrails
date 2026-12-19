@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700;800&family=Inter:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="css/site.css?v=20261219i">
+<link rel="stylesheet" href="css/site.css?v=20261219k">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -109,7 +109,11 @@
       <div class="tr-head"><div><span class="muted">Tracking number</span><h3 id="trCode"></h3></div><span class="pill" id="trStatus"></span></div>
       <div class="bar"><i id="trBar"></i></div>
       <p class="muted" id="trLine"></p>
-      <div id="trMap" class="tr-map" aria-label="Shipment position on satellite map"></div>
+      <div class="tr-wrap" id="trWrap">
+        <div id="trMap" class="tr-map" aria-label="Live truck position on satellite map"></div>
+        <div class="tr-tools"><button type="button" id="trFollow" class="on" aria-pressed="true">Follow truck</button><button type="button" id="trWhole">Whole route</button></div>
+        <div class="tr-live" id="trLive" hidden><span class="live-dot" aria-hidden="true"></span><span id="trLiveText"></span></div>
+      </div>
       <ol class="timeline" id="trStops"></ol>
     </div>
   </div>
@@ -212,12 +216,12 @@
 
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/turf.min.js"></script>
-<script src="js/config.js?v=20261219i"></script>
-<script src="js/seed.js?v=20261219i"></script>
-<script src="js/geo.js?v=20261219i"></script>
-<script src="js/api.js?v=20261219i"></script>
-<script src="js/activity.js?v=20261219i"></script>
-<script src="js/livefleet.js?v=20261219i"></script>
-<script src="js/site.js?v=20261219i"></script>
+<script src="js/config.js?v=20261219k"></script>
+<script src="js/seed.js?v=20261219k"></script>
+<script src="js/geo.js?v=20261219k"></script>
+<script src="js/api.js?v=20261219k"></script>
+<script src="js/activity.js?v=20261219k"></script>
+<script src="js/livefleet.js?v=20261219k"></script>
+<script src="js/site.js?v=20261219k"></script>
 </body>
 </html>
