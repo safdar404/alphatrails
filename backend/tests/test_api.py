@@ -1,0 +1,143 @@
+import os
+import tempfile
+
+_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+os.environ["DATABASE_URL"] = f"sqlite:///{_db.name}"
+os.environ["SECRET_KEY"] = "test-secret-key-for-terrafleet-tests-0123456789"
+os.environ["TRACKING_INTERVAL_S"] = "0"  # drive ticks manually in tests
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.main import app  # noqa: E402
+from app.tracking import advance  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(app) as c:
+        yield c
+
+
+def token(client, email="admin@terrafleet.io", pw="Admin@123"):
+    r = client.post("/api/auth/login", json={"email": email, "password": pw})
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+def test_login_and_me(client):
+    assert client.post("/api/auth/login", json={"email": "admin@terrafleet.io", "password": "nope"}).status_code == 401
+    h = token(client)
+    me = client.get("/api/auth/me", headers=h).json()
+    assert me["user"]["role"] == "admin" and "manage_users" in me["permissions"]
+    assert client.get("/api/warehouses").status_code == 401
+
+
+def test_seed_and_stats(client):
+    h = token(client)
+    s = client.get("/api/stats", headers=h).json()
+    assert s["warehouses"] == 3 and s["drop_points"] == 12 and s["vehicles"] == 6
+    assert s["plans_active"] == 2 and s["hazards"] == 4 and s["closures"] == 1
+    assert any("diverted" in a["text"] for a in s["alerts"])
+
+
+def test_seeded_plan_has_diversion(client):
+    h = token(client)
+    plans = client.get("/api/plans", headers=h).json()
+    p1001 = next(p for p in plans if p["code"] == "P-1001")
+    r = p1001["route"]
+    assert r["diversions"] and r["blocked"]
+    assert r["metrics"]["final_km"] > r["metrics"]["planned_km"]
+    assert len(r["legs"]) == 4
+
+
+def test_crud_and_search(client):
+    h = token(client)
+    body = {"code": "WH-09", "name": "Test Yard", "address": "Test", "lat": 30.0, "lng": -95.0, "capacity": 10}
+    r = client.post("/api/warehouses", json=body, headers=h)
+    assert r.status_code == 201
+    wid = r.json()["id"]
+    assert client.post("/api/warehouses", json=body, headers=h).status_code == 409  # duplicate code
+    assert [w["code"] for w in client.get("/api/warehouses?q=test yard", headers=h).json()] == ["WH-09"]
+    assert client.get("/api/warehouses?q=zzzz<script>", headers=h).json() == []
+    body["name"] = "Renamed"
+    assert client.put(f"/api/warehouses/{wid}", json=body, headers=h).json()["name"] == "Renamed"
+    assert client.delete(f"/api/warehouses/{wid}", headers=h).status_code == 204
+    assert client.get(f"/api/warehouses/{wid}", headers=h).status_code == 404
+    bad = {**body, "lat": 123}
+    assert client.post("/api/warehouses", json=bad, headers=h).status_code == 422
+
+
+def test_roles(client):
+    v = token(client, "viewer@terrafleet.io", "Viewer@123")
+    assert client.get("/api/vehicles", headers=v).status_code == 200
+    assert client.post("/api/vehicles", json={"code": "X", "name": "X"}, headers=v).status_code == 403
+    assert client.get("/api/users", headers=v).status_code == 403
+    d = token(client, "dispatch@terrafleet.io", "Dispatch@123")
+    assert client.post("/api/vehicles", json={"code": "V-900", "name": "Test"}, headers=d).status_code == 201
+    assert client.get("/api/users", headers=d).status_code == 403
+
+
+def test_user_management(client):
+    h = token(client)
+    r = client.post("/api/users", json={"email": "new@terrafleet.io", "name": "New", "role": "dispatcher",
+                                        "password": "Password1!"}, headers=h)
+    assert r.status_code == 201
+    uid = r.json()["id"]
+    assert client.patch(f"/api/users/{uid}", json={"role": "viewer"}, headers=h).json()["role"] == "viewer"
+    me = client.get("/api/auth/me", headers=h).json()["user"]["id"]
+    assert client.patch(f"/api/users/{me}", json={"role": "viewer"}, headers=h).status_code == 400
+    assert client.delete(f"/api/users/{uid}", headers=h).status_code == 204
+
+
+def test_plan_lifecycle_and_tracking(client):
+    h = token(client)
+    whs = client.get("/api/warehouses", headers=h).json()
+    dps = {d["code"]: d["id"] for d in client.get("/api/drop-points", headers=h).json()}
+    veh = next(v for v in client.get("/api/vehicles", headers=h).json() if v["code"] == "V-104")
+    wh = next(w for w in whs if w["code"] == "WH-01")
+    stops = [dps["DP-07"], dps["DP-03"], dps["DP-01"]]
+    prev = client.post("/api/plans/preview", json={"warehouse_id": wh["id"], "stop_ids": stops}, headers=h).json()
+    assert prev["order_codes"][0] in ("DP-07", "DP-01")  # nearest first
+    r = client.post("/api/plans", json={"name": "Test run", "warehouse_id": wh["id"], "vehicle_id": veh["id"],
+                                        "stop_ids": stops}, headers=h)
+    assert r.status_code == 201
+    pid = r.json()["id"]
+    assert r.json()["code"].startswith("P-10")
+    assert client.post(f"/api/plans/{pid}/dispatch", headers=h).json()["status"] == "active"
+    assert client.post(f"/api/plans/{pid}/dispatch", headers=h).status_code == 400
+    msgs = advance(60)
+    org_msg = next(iter(msgs.values()))
+    moved = next(v for v in org_msg["vehicles"] if v["code"] == "V-104")
+    assert moved["status"] in ("en_route", "delayed") and moved["speed_kmh"] > 0
+    plan = client.get(f"/api/plans/{pid}", headers=h).json()
+    assert plan["progress_km"] > 0
+    # a new closure on the route triggers re-routing of the active plan from the vehicle's position
+    rr = client.post(f"/api/plans/{pid}/reroute", headers=h).json()
+    assert rr["route"]["final"] and rr["status"] == "active"
+    assert client.post(f"/api/plans/{pid}/cancel", headers=h).json()["status"] == "cancelled"
+    assert client.delete(f"/api/plans/{pid}", headers=h).status_code == 204
+
+
+def test_hazard_triggers_reroute(client):
+    h = token(client)
+    p3 = next(p for p in client.get("/api/plans", headers=h).json() if p["code"] == "P-1003")
+    before = p3["route"]["metrics"]["final_km"]
+    # high-severity storm across the Austin -> San Antonio leg
+    poly = [[-98.2, 30.1], [-97.6, 30.1], [-97.6, 29.7], [-98.2, 29.7]]
+    r = client.post("/api/hazards", json={"name": "Test Cell", "kind": "storm", "severity": "high", "coordinates": poly},
+                    headers=h)
+    assert r.status_code == 201
+    after = next(p for p in client.get("/api/plans", headers=h).json() if p["code"] == "P-1003")
+    assert after["route"]["metrics"]["final_km"] > before
+    assert any(d["around"] == "Test Cell" for d in after["route"]["diversions"])
+    client.delete(f"/api/hazards/{r.json()['id']}", headers=h)
+    bad = client.post("/api/hazards", json={"name": "x", "coordinates": [[0, 0], [1, 1]]}, headers=h)
+    assert bad.status_code == 422
+
+
+def test_websocket_requires_token(client):
+    from starlette.websockets import WebSocketDisconnect
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect("/ws/tracking?token=bad") as ws:
+            ws.receive_json()

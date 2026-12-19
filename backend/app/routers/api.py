@@ -1,0 +1,262 @@
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from .. import schemas as S
+from ..auth import PERMISSIONS, create_token, current_user, hash_password, require, verify_password
+from ..config import settings
+from ..db import get_db
+from ..models import Closure, DropPoint, Hazard, Organization, Plan, User, Vehicle, Warehouse
+from ..services import alerts, compute, load_stops, plan_eta, reroute_open_plans, reroute_plan
+from .crud import make_crud
+
+router = APIRouter(prefix="/api")
+
+
+# ---------------- auth ----------------
+@router.post("/auth/login", response_model=S.TokenOut, tags=["auth"])
+def login(data: S.LoginIn, db: Session = Depends(get_db)):
+    user = db.scalars(select(User).where(func.lower(User.email) == data.email.lower())).first()
+    if not user or not user.active or not verify_password(data.password, user.hashed_password):
+        raise HTTPException(401, "Incorrect email or password")
+    org = db.get(Organization, user.org_id)
+    return {"access_token": create_token(user), "user": user, "permissions": PERMISSIONS[user.role],
+            "organization": org.name if org else ""}
+
+
+@router.get("/auth/me", response_model=S.TokenOut, tags=["auth"])
+def me(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    org = db.get(Organization, user.org_id)
+    return {"access_token": create_token(user), "user": user, "permissions": PERMISSIONS[user.role],
+            "organization": org.name if org else ""}
+
+
+# ---------------- users ----------------
+@router.get("/users", response_model=list[S.UserOut], tags=["users"])
+def list_users(db: Session = Depends(get_db), user: User = Depends(require("manage_users"))):
+    return db.scalars(select(User).where(User.org_id == user.org_id).order_by(User.name)).all()
+
+
+@router.get("/roles", tags=["users"])
+def roles(_: User = Depends(current_user)):
+    return PERMISSIONS
+
+
+@router.post("/users", response_model=S.UserOut, status_code=201, tags=["users"])
+def create_user(data: S.UserIn, db: Session = Depends(get_db), user: User = Depends(require("manage_users"))):
+    if db.scalars(select(User).where(func.lower(User.email) == data.email.lower())).first():
+        raise HTTPException(409, "A user with this email already exists")
+    u = User(org_id=user.org_id, email=data.email.lower(), name=data.name, role=data.role,
+             hashed_password=hash_password(data.password))
+    db.add(u)
+    db.commit()
+    db.refresh(u)
+    return u
+
+
+@router.patch("/users/{uid}", response_model=S.UserOut, tags=["users"])
+def update_user(uid: int, data: S.UserPatch, db: Session = Depends(get_db), user: User = Depends(require("manage_users"))):
+    u = db.get(User, uid)
+    if not u or u.org_id != user.org_id:
+        raise HTTPException(404, "User not found")
+    if u.id == user.id and (data.role not in (None, "admin") or data.active is False):
+        raise HTTPException(400, "You cannot remove your own admin access")
+    for k, v in data.model_dump(exclude_unset=True).items():
+        if k == "password":
+            u.hashed_password = hash_password(v)
+        else:
+            setattr(u, k, v)
+    db.commit()
+    db.refresh(u)
+    return u
+
+
+@router.delete("/users/{uid}", status_code=204, tags=["users"])
+def delete_user(uid: int, db: Session = Depends(get_db), user: User = Depends(require("manage_users"))):
+    u = db.get(User, uid)
+    if not u or u.org_id != user.org_id:
+        raise HTTPException(404, "User not found")
+    if u.id == user.id:
+        raise HTTPException(400, "You cannot delete your own account")
+    db.delete(u)
+    db.commit()
+
+
+# ---------------- places, fleet, closures ----------------
+router.include_router(make_crud(Warehouse, S.WarehouseIn, S.WarehouseOut, "/warehouses", "Warehouse",
+                                search_fields=("code", "name", "address")))
+router.include_router(make_crud(DropPoint, S.DropPointIn, S.DropPointOut, "/drop-points", "Drop point",
+                                search_fields=("code", "name", "address")))
+
+
+def _vehicle_values(data: S.VehicleIn) -> dict:
+    return data.model_dump()
+
+
+router.include_router(make_crud(Vehicle, S.VehicleIn, S.VehicleOut, "/vehicles", "Vehicle",
+                                to_model=_vehicle_values, search_fields=("code", "name", "plate", "type")))
+router.include_router(make_crud(Closure, S.ClosureIn, S.ClosureOut, "/closures", "Closure",
+                                after_change=reroute_open_plans, search_fields=("name", "reason")))
+
+
+def _hazard_values(data: S.HazardIn) -> dict:
+    v = data.model_dump()
+    v["geometry"] = {"type": "Polygon", "coordinates": [v.pop("coordinates")]}
+    return v
+
+
+router.include_router(make_crud(Hazard, S.HazardIn, S.HazardOut, "/hazards", "Hazard",
+                                to_model=_hazard_values, after_change=reroute_open_plans,
+                                search_fields=("name", "kind", "detail")))
+
+
+# ---------------- plans ----------------
+def _owned_plan(db, user, pid) -> Plan:
+    p = db.get(Plan, pid)
+    if not p or p.org_id != user.org_id:
+        raise HTTPException(404, "Plan not found")
+    return p
+
+
+def _wh(db, user, wid) -> Warehouse:
+    wh = db.get(Warehouse, wid)
+    if not wh or wh.org_id != user.org_id:
+        raise HTTPException(404, "Warehouse not found")
+    return wh
+
+
+@router.get("/plans", response_model=list[S.PlanOut], tags=["plans"])
+def list_plans(status: str = "", db: Session = Depends(get_db), user: User = Depends(current_user)):
+    q = select(Plan).where(Plan.org_id == user.org_id)
+    if status:
+        q = q.where(Plan.status == status)
+    return db.scalars(q.order_by(Plan.id.desc())).all()
+
+
+@router.get("/plans/{pid}", response_model=S.PlanOut, tags=["plans"])
+def get_plan(pid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    return _owned_plan(db, user, pid)
+
+
+@router.post("/plans/preview", tags=["plans"])
+def preview(data: S.PreviewIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    wh = _wh(db, user, data.warehouse_id)
+    try:
+        stops = load_stops(db, user.org_id, data.stop_ids)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    return compute(db, user.org_id, wh, stops, data.optimize)
+
+
+@router.post("/plans", response_model=S.PlanOut, status_code=201, tags=["plans"])
+def create_plan(data: S.PlanIn, db: Session = Depends(get_db), user: User = Depends(require("dispatch"))):
+    wh = _wh(db, user, data.warehouse_id)
+    if data.vehicle_id is not None:
+        v = db.get(Vehicle, data.vehicle_id)
+        if not v or v.org_id != user.org_id:
+            raise HTTPException(404, "Vehicle not found")
+    try:
+        stops = load_stops(db, user.org_id, data.stop_ids)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    route = compute(db, user.org_id, wh, stops, data.optimize)
+    n = (db.scalar(select(func.max(Plan.id))) or 0) + 1
+    plan = Plan(org_id=user.org_id, code=f"P-{1000 + n}", name=data.name,
+                warehouse_id=wh.id, vehicle_id=data.vehicle_id, stop_ids=route["order"],
+                route=route, notes=data.notes)
+    db.add(plan)
+    db.commit()
+    db.refresh(plan)
+    return plan
+
+
+@router.post("/plans/{pid}/dispatch", response_model=S.PlanOut, tags=["plans"])
+def dispatch(pid: int, db: Session = Depends(get_db), user: User = Depends(require("dispatch"))):
+    p = _owned_plan(db, user, pid)
+    if p.status != "planned":
+        raise HTTPException(400, f"Only planned routes can be dispatched (this one is {p.status})")
+    if p.vehicle_id is None:
+        raise HTTPException(400, "Assign a vehicle before dispatching")
+    busy = db.scalars(select(Plan).where(Plan.vehicle_id == p.vehicle_id, Plan.status == "active")).first()
+    if busy:
+        raise HTTPException(409, f"Vehicle is already on {busy.code}")
+    reroute_plan(db, p)  # use the latest hazards
+    p.status, p.progress_km, p.started_at = "active", 0.0, datetime.now(timezone.utc)
+    v = db.get(Vehicle, p.vehicle_id)
+    if v:
+        v.status = "en_route"
+        v.lng, v.lat = p.route["final"][0]
+    db.commit()
+    db.refresh(p)
+    return p
+
+
+@router.post("/plans/{pid}/reroute", response_model=S.PlanOut, tags=["plans"])
+def reroute(pid: int, db: Session = Depends(get_db), user: User = Depends(require("dispatch"))):
+    p = _owned_plan(db, user, pid)
+    if p.status not in ("planned", "active"):
+        raise HTTPException(400, "Only planned or active routes can be re-routed")
+    try:
+        reroute_plan(db, p)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    db.commit()
+    db.refresh(p)
+    return p
+
+
+@router.post("/plans/{pid}/{action}", response_model=S.PlanOut, tags=["plans"])
+def finish(pid: int, action: str, db: Session = Depends(get_db), user: User = Depends(require("dispatch"))):
+    if action not in ("complete", "cancel"):
+        raise HTTPException(404, "Unknown action")
+    p = _owned_plan(db, user, pid)
+    if p.status in ("completed", "cancelled"):
+        raise HTTPException(400, f"Plan is already {p.status}")
+    p.status = "completed" if action == "complete" else "cancelled"
+    if p.vehicle_id:
+        v = db.get(Vehicle, p.vehicle_id)
+        if v:
+            v.status, v.speed_kmh = "idle", 0
+    db.commit()
+    db.refresh(p)
+    return p
+
+
+@router.delete("/plans/{pid}", status_code=204, tags=["plans"])
+def delete_plan(pid: int, db: Session = Depends(get_db), user: User = Depends(require("dispatch"))):
+    p = _owned_plan(db, user, pid)
+    if p.status == "active":
+        raise HTTPException(400, "Cancel the plan before deleting it")
+    db.delete(p)
+    db.commit()
+
+
+# ---------------- dashboard ----------------
+@router.get("/stats", tags=["dashboard"])
+def stats(db: Session = Depends(get_db), user: User = Depends(current_user)):
+    org = user.org_id
+
+    def count(model, *where):
+        return db.scalar(select(func.count()).select_from(model).where(model.org_id == org, *where)) or 0
+
+    vehicles = db.scalars(select(Vehicle).where(Vehicle.org_id == org)).all()
+    by_status = {}
+    for v in vehicles:
+        by_status[v.status] = by_status.get(v.status, 0) + 1
+    active = db.scalars(select(Plan).where(Plan.org_id == org, Plan.status == "active")).all()
+    return {
+        "warehouses": count(Warehouse), "drop_points": count(DropPoint), "vehicles": len(vehicles),
+        "vehicles_by_status": by_status,
+        "plans_active": len(active), "plans_planned": count(Plan, Plan.status == "planned"),
+        "plans_completed": count(Plan, Plan.status == "completed"),
+        "hazards": count(Hazard, Hazard.active.is_(True)), "closures": count(Closure, Closure.active.is_(True)),
+        "active_plans": [plan_eta(p, settings.avg_speed_kmh) for p in active],
+        "alerts": alerts(db, org),
+    }
+
+
+@router.get("/health", tags=["dashboard"])
+def health():
+    return {"status": "ok"}

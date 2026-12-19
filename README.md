@@ -1,0 +1,89 @@
+# TerraFleet
+
+Logistics GIS platform for dispatchers: warehouses, drop points, fleet tracking, weather and hazard areas, road closures, and delivery routes that divert around danger. Everything is shown on high-resolution Esri satellite imagery.
+
+## Run it
+
+**Live demo:** https://safdar404.github.io/alphatrails/ (runs in the browser with demo data).
+
+**Quickest: demo mode, no install.** Open `frontend/index.html` in Chrome, Edge or Firefox. TerraFleet runs entirely in the browser with demo data and simulated live tracking. Sign in with one of the demo account buttons. You need an internet connection for the satellite tiles.
+
+**Full stack on your computer.** Install Python 3.11 or newer, then:
+
+- Windows: double-click `start-windows.bat`
+- macOS or Linux: `./start.sh`
+
+Then open http://localhost:8000. The backend serves the frontend, stores data in `backend/terrafleet.db` (SQLite) and loads the demo data the first time it starts.
+
+**Production with Docker and PostgreSQL.**
+
+```bash
+cp .env.example .env      # set SECRET_KEY and POSTGRES_PASSWORD
+docker compose up -d --build
+```
+
+Open http://your-server:8000. Put it behind HTTPS (nginx, Caddy or a cloud load balancer) before real use.
+
+## Demo accounts
+
+| Role | Email | Password |
+|---|---|---|
+| Admin | admin@terrafleet.io | Admin@123 |
+| Dispatcher | dispatch@terrafleet.io | Dispatch@123 |
+| Viewer | viewer@terrafleet.io | Viewer@123 |
+
+Change or delete these accounts before going live, or set `SEED_DEMO=false` and create your own admin.
+
+## What it does
+
+- **Dashboard:** fleet status, routes on the road with progress and next-stop ETA, and alerts. Alerts cover vehicles inside a hazard area, diversions, late runs and stops inside hazards.
+- **Delivery plans:** pick a warehouse, a vehicle and drop points, either from the list or by clicking pins on the map. Preview the route, save it, dispatch it, re-route it, complete it or cancel it. Stop order is optimised (nearest neighbour plus 2-opt).
+- **Hazard avoidance:** high-severity weather areas and road closures block a route, which is diverted around them on the shorter side. Medium and low areas are marked as caution. Adding, editing or removing a hazard re-plans all open routes automatically. Active routes are re-planned from the vehicle's current position.
+- **Live tracking:** vehicles move along their routes and send positions over a WebSocket. Labels show the vehicle code and ETA; colour shows status (green on time, amber delayed). Pins show stop status (green delivered, amber next, grey pending).
+- **Map:** Esri World Imagery, with an optional roads-and-labels overlay and a pure-black basemap. Weather polygons are dashed with no fill. Routes have direction arrows. Diversions are green dashed lines, blocked segments are red dashed with a ✕ marker, and route summary and delivery-plan panels appear on the map. Warehouses and drop points cluster when zoomed out. There's also a layer switcher and global search.
+- **Warehouses, drop points, fleet:** add, edit, delete and search. Set locations by clicking the map.
+- **Users and roles:** admin, dispatcher and viewer, each with its own permissions, plus add, disable and delete users. The API enforces all of this, not only the screen.
+
+## Architecture
+
+```
+frontend/            static app (no build step): Leaflet, MarkerCluster, PolylineDecorator, Turf (bundled in vendor/)
+  js/api.js          RemoteApi (REST + WebSocket) and LocalApi (demo mode, same methods)
+  js/geo.js          route planner for demo mode (mirrors backend/app/routing.py)
+  js/map.js          basemaps and map layers
+  js/app.js          views, forms, live updates
+backend/app/
+  main.py            FastAPI app, WebSocket /ws/tracking, serves the frontend
+  routers/api.py     REST API under /api (auth, users, CRUD, plans, stats)
+  routing.py         stop ordering, obstacle avoidance (Shapely), optional OSRM road routing
+  services.py        plan computation, re-routing, alerts, ETAs
+  tracking.py        background tracker (simulation; replace with your GPS feed)
+  models.py          SQLAlchemy models (organisation-scoped)
+  seed.json          demo data set
+backend/tests/       API tests (pytest)
+```
+
+Interactive API documentation is at http://localhost:8000/docs.
+
+## Connecting real data
+
+- **GPS / telematics:** set `TRACKING_INTERVAL_S=0` to stop the simulation. Have your feed update each vehicle's `lat`, `lng`, `heading`, `speed_kmh` and the active plan's `progress_km`, either through the database or a small endpoint you add in `routers/api.py`. Then broadcast with `tracking.hub.send(org_id, message)`.
+- **Weather:** post polygons to `POST /api/hazards`, for example from the NOAA/NWS alerts feed or your weather provider. Routes re-plan automatically.
+- **Road routing:** set `OSRM_URL` to an OSRM server you host. The public demo server is for testing only. Without it, legs are straight lines between stops, which the route summary says.
+- **Satellite imagery:** the Esri World Imagery tiles are free for development with attribution. Commercial use needs an ArcGIS account and API key under Esri's terms. You can switch to another provider in `frontend/js/map.js` (the `ESRI` URLs).
+
+## Tests
+
+```bash
+cd backend
+pip install -r requirements.txt
+pytest -q
+```
+
+The suite covers sign-in, roles, CRUD and validation, search, user management, the plan lifecycle, live tracking ticks, re-routing when a hazard is added, and WebSocket authentication. It runs on SQLite; the Docker setup uses PostgreSQL through the same SQLAlchemy models.
+
+## Notes and limits
+
+- Demo mode stores its data in the browser's local storage. Use **Reset demo data** in the user menu to start over.
+- Geometry is stored as GeoJSON and handled with Shapely. For very large datasets, move geometry columns to PostGIS and add spatial indexes.
+- Tracking positions are simulated until you connect a GPS feed.
