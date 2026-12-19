@@ -35,6 +35,17 @@ def test_login_and_me(client):
     assert client.get("/api/warehouses").status_code == 401
 
 
+def test_login_rate_limit(client):
+    from app.routers.api import _hits
+
+    _hits.clear()
+    payload = {"email": "admin@terrafleet.io", "password": "incorrect"}
+    for _ in range(10):
+        assert client.post("/api/auth/login", json=payload).status_code == 401
+    assert client.post("/api/auth/login", json=payload).status_code == 429
+    _hits.clear()
+
+
 def test_seed_and_stats(client):
     h = token(client)
     s = client.get("/api/stats", headers=h).json()
