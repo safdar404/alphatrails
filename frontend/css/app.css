@@ -188,8 +188,9 @@ table.perm th:first-child,table.perm td:first-child{text-align:left}
 .lbl.amber{border-color:var(--amber)!important;color:var(--amber)!important}
 .lbl.red{border-color:var(--red)!important;color:var(--red)!important}
 .lbl.plain{background:transparent!important;border:0!important;text-shadow:0 0 3px #000,0 0 6px #000}
-.marker-cluster{background:rgba(242,107,29,.28)!important}
-.marker-cluster div{background:rgba(11,37,69,.92)!important;border:2px solid var(--orange);color:#fff;font:700 12px var(--font)}
+.marker-cluster{background:rgba(242,107,29,.28)!important;border-radius:50%;width:34px!important;height:34px!important;margin-left:-17px!important;margin-top:-17px!important}
+.marker-cluster div{background:rgba(11,37,69,.92)!important;border:2px solid var(--orange);color:#fff;font:700 11.5px var(--font);width:26px;height:26px;margin:4px;border-radius:50%;display:grid;place-items:center;box-sizing:border-box}
+.marker-cluster span{line-height:1}
 .vh{transition:transform 1.8s linear}
 
 /* misc */
