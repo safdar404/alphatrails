@@ -68,6 +68,14 @@
     document.addEventListener('click', function (e) { if (!sw.contains(e.target)) openMenu(false); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') openMenu(false); });
     map.on('movestart', function () { openMenu(false); });
+    /* Small spinning globe in the top-right corner: US road lanes with moving trucks, plus the live fleet. Drag to spin it. */
+    var globe = null, gBox = document.createElement('div');
+    gBox.className = 'lf-globe'; gBox.title = 'TerraFleet trucks across the US — drag to spin';
+    gBox.innerHTML = '<canvas aria-label="Spinning globe with TerraFleet trucks moving across the US" role="img"></canvas><span>US road network</span>';
+    card.appendChild(gBox);
+    L.DomEvent.disableClickPropagation(gBox); L.DomEvent.disableScrollPropagation(gBox);
+    if (TF.Globe) globe = TF.Globe(gBox.querySelector('canvas'), { mode: 'trucks', minSize: 60 });
+    if (!globe) gBox.remove();
     var saved = null; try { saved = localStorage.getItem('tf.liveBase'); } catch (e) { /* storage unavailable */ }
     setBase(BASES[saved] ? saved : 'dark');
 
@@ -148,6 +156,7 @@
         targets[t.code] = [t.lat, t.lng];
       });
       animate(targets);
+      if (globe) globe.setTrucks(d.trucks);
       var moving = d.trucks.filter(function (t) { return t.plan; }), late = moving.filter(function (t) { return t.status === 'delayed'; }),
         det = moving.filter(function (t) { return t.detour && t.detour.length; }), roadKm = moving.reduce(function (s, t) { return s + (+t.road_km || 0); }, 0);
       $('#liveSummary').textContent = moving.length + ' trucks on the road \u00b7 ' + late.length + ' delayed \u00b7 ' + det.length + ' on detours';
