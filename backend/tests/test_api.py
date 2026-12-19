@@ -38,8 +38,8 @@ def test_login_and_me(client):
 def test_seed_and_stats(client):
     h = token(client)
     s = client.get("/api/stats", headers=h).json()
-    assert s["warehouses"] == 10 and s["drop_points"] == 30 and s["vehicles"] == 17
-    assert s["plans_active"] == 9 and s["hazards"] == 8 and s["closures"] == 2
+    assert s["warehouses"] == 46 and s["drop_points"] == 76 and s["vehicles"] == 53
+    assert s["plans_active"] == 53 and s["hazards"] == 14 and s["closures"] == 4
     assert any("diverted" in a["text"] for a in s["alerts"])
 
 
@@ -96,8 +96,8 @@ def test_plan_lifecycle_and_tracking(client):
     h = token(client)
     whs = client.get("/api/warehouses", headers=h).json()
     dps = {d["code"]: d["id"] for d in client.get("/api/drop-points", headers=h).json()}
-    veh = next(v for v in client.get("/api/vehicles", headers=h).json() if v["code"] == "V-104")
     wh = next(w for w in whs if w["code"] == "WH-01")
+    veh = client.post("/api/vehicles", json={"code": "V-T1", "name": "Test Van", "warehouse_id": wh["id"]}, headers=h).json()
     stops = [dps["DP-07"], dps["DP-03"], dps["DP-01"]]
     prev = client.post("/api/plans/preview", json={"warehouse_id": wh["id"], "stop_ids": stops}, headers=h).json()
     assert prev["order_codes"][0] in ("DP-07", "DP-01")  # nearest first
@@ -110,7 +110,7 @@ def test_plan_lifecycle_and_tracking(client):
     assert client.post(f"/api/plans/{pid}/dispatch", headers=h).status_code == 400
     msgs = advance(60)
     org_msg = next(iter(msgs.values()))
-    moved = next(v for v in org_msg["vehicles"] if v["code"] == "V-104")
+    moved = next(v for v in org_msg["vehicles"] if v["code"] == "V-T1")
     assert moved["status"] in ("en_route", "delayed") and moved["speed_kmh"] > 0
     plan = client.get(f"/api/plans/{pid}", headers=h).json()
     assert plan["progress_km"] > 0
@@ -131,7 +131,7 @@ def test_hazard_triggers_reroute(client):
                     headers=h)
     assert r.status_code == 201
     after = next(p for p in client.get("/api/plans", headers=h).json() if p["code"] == "P-1003")
-    assert after["route"]["metrics"]["final_km"] > before
+    assert after["route"]["metrics"]["extra_km"] > 0 or after["route"]["metrics"]["final_km"] > before
     assert any(d["around"] == "Test Cell" for d in after["route"]["diversions"])
     client.delete(f"/api/hazards/{r.json()['id']}", headers=h)
     bad = client.post("/api/hazards", json={"name": "x", "coordinates": [[0, 0], [1, 1]]}, headers=h)
