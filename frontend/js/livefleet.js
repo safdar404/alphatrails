@@ -19,12 +19,59 @@
   TF.LiveFleet = function (api, opts) {
     opts = opts || {};
     var el = document.getElementById('heroMap'); if (!el || !window.L) return;
-    var map = L.map(el, { zoomControl: true, attributionControl: true, scrollWheelZoom: false, minZoom: 3, maxZoom: 14, zoomSnap: 0.25, worldCopyJump: false })
-      .fitBounds([[24.4, -125], [49.4, -66.9]], { padding: [6, 6] });
+    var USA = [[24.4, -125], [49.4, -66.9]], MAXZ = 18;
+    var map = L.map(el, { zoomControl: true, attributionControl: true, dragging: true, doubleClickZoom: true, touchZoom: true, boxZoom: true, keyboard: true,
+      scrollWheelZoom: false, wheelPxPerZoomLevel: 90, minZoom: 3, maxZoom: MAXZ, zoomSnap: 0.25, worldCopyJump: false })
+      .fitBounds(USA, { padding: [6, 6] });
     map.zoomControl.setPosition('bottomright');
-    L.tileLayer(ESRI + 'Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 16, maxZoom: 14, attribution: '&copy; Esri, HERE, Garmin' }).addTo(map);
-    L.tileLayer(ESRI + 'Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { maxZoom: 14, opacity: 0.45, className: 'lf-roads' }).addTo(map);
-    L.tileLayer(ESRI + 'Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 16, maxZoom: 14, opacity: 0.8 }).addTo(map);
+
+    /* Basemaps: dark canvas, street map, satellite imagery, and satellite with roads and labels. */
+    function tl(path, o) { return L.tileLayer(ESRI + path + '/MapServer/tile/{z}/{y}/{x}', L.extend({ maxZoom: MAXZ }, o)); }
+    var IMG = { maxNativeZoom: 19, attribution: 'Imagery &copy; Esri, Maxar, Earthstar Geographics' };
+    var BASES = {
+      dark: { label: 'Dark', make: function () { return [tl('Canvas/World_Dark_Gray_Base', { maxNativeZoom: 16, attribution: '&copy; Esri, HERE, Garmin' }),
+        tl('Reference/World_Transportation', { opacity: 0.45, className: 'lf-roads' }), tl('Canvas/World_Dark_Gray_Reference', { maxNativeZoom: 16, opacity: 0.8 })]; } },
+      streets: { label: 'Streets', make: function () { return [tl('World_Street_Map', { maxNativeZoom: 19, attribution: '&copy; Esri, HERE, Garmin, OpenStreetMap contributors' })]; } },
+      satellite: { label: 'Satellite', make: function () { return [tl('World_Imagery', IMG)]; } },
+      hybrid: { label: 'Hybrid', make: function () { return [tl('World_Imagery', IMG), tl('Reference/World_Transportation', { maxNativeZoom: 19, attribution: 'Roads &copy; Esri, HERE' }),
+        tl('Reference/World_Boundaries_and_Places', { maxNativeZoom: 19 })]; } }
+    };
+    var gBase = L.layerGroup().addTo(map), baseKey = null;
+    function setBase(k) {
+      if (!BASES[k] || k === baseKey) return;
+      baseKey = k; gBase.clearLayers();
+      BASES[k].make().forEach(function (l) { gBase.addLayer(l); });
+      el.classList.toggle('lf-imagery', k === 'satellite' || k === 'hybrid');
+      if (sw) [].forEach.call(sw.querySelectorAll('button'), function (b) { b.setAttribute('aria-pressed', b.dataset.base === k ? 'true' : 'false'); });
+      try { localStorage.setItem('tf.liveBase', k); } catch (e) { /* storage unavailable */ }
+    }
+    var card = el.parentNode, sw = document.createElement('div');
+    sw.className = 'lf-switch'; sw.setAttribute('role', 'group'); sw.setAttribute('aria-label', 'Map style');
+    sw.innerHTML = Object.keys(BASES).map(function (k) { return '<button type="button" data-base="' + k + '" aria-pressed="false">' + BASES[k].label + '</button>'; }).join('') +
+      '<button type="button" class="lf-home" title="Reset view to the whole US" aria-label="Reset view">\u2302</button>';
+    card.appendChild(sw);
+    L.DomEvent.disableClickPropagation(sw); L.DomEvent.disableScrollPropagation(sw);
+    sw.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      if (b.classList.contains('lf-home')) map.flyToBounds(USA, { padding: [6, 6], duration: 0.8 }); else setBase(b.dataset.base);
+    });
+    var saved = null; try { saved = localStorage.getItem('tf.liveBase'); } catch (e) { /* storage unavailable */ }
+    setBase(BASES[saved] ? saved : 'dark');
+
+    /* Mouse: drag to pan, double-click or +/- to zoom. The scroll wheel zooms once the map is clicked,
+       so scrolling the page past the map does not get caught by it; Ctrl + wheel always zooms. */
+    var hint = document.createElement('div'); hint.className = 'lf-hint'; hint.textContent = 'Click the map to zoom with the scroll wheel';
+    card.appendChild(hint);
+    var hintT = null;
+    function wheelOn() { if (!map.scrollWheelZoom.enabled()) { map.scrollWheelZoom.enable(); el.classList.add('lf-active'); } hint.classList.remove('show'); }
+    function wheelOff() { map.scrollWheelZoom.disable(); el.classList.remove('lf-active'); }
+    map.on('click mousedown dragstart', wheelOn);
+    el.addEventListener('mouseleave', wheelOff);
+    el.addEventListener('wheel', function (e) {
+      if (map.scrollWheelZoom.enabled()) return;
+      if (e.ctrlKey) { e.preventDefault(); map.setZoomAround(map.mouseEventToContainerPoint(e), map.getZoom() + (e.deltaY < 0 ? 0.5 : -0.5)); return; }
+      hint.classList.add('show'); clearTimeout(hintT); hintT = setTimeout(function () { hint.classList.remove('show'); }, 1400);
+    }, { passive: false });
     var gRoutes = L.layerGroup().addTo(map), gHaz = L.layerGroup().addTo(map), gHubs = L.layerGroup().addTo(map), gTrucks = L.layerGroup().addTo(map);
     var markers = {}, feed = TF.Activity(60), last = null, filter = '', anim = null, lastRoutes = 0, hubsDrawn = false;
 
