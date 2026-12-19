@@ -26,6 +26,12 @@ class Settings:
         self.token_minutes = int(os.getenv("TOKEN_MINUTES", "480"))
         self.cors_origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "*").split(",") if o.strip()]
         self.seed_demo = os.getenv("SEED_DEMO", "true").lower() == "true"
+        # Private admin sign-in. Set ADMIN_PASSWORD (and optionally ADMIN_EMAIL) as secret environment
+        # variables on the host; never in the code. When set, the public demo accounts are switched off
+        # unless KEEP_DEMO_LOGINS=true.
+        self.admin_email = os.getenv("ADMIN_EMAIL", "admin@terrafleet.io").strip().lower()
+        self.admin_password = os.getenv("ADMIN_PASSWORD", "")
+        self.keep_demo_logins = os.getenv("KEEP_DEMO_LOGINS", "false").lower() == "true"
         # Road-following routes. Defaults to the public OSRM demo server; set OSRM_URL="" to switch off,
         # or point it at your own OSRM server for production traffic.
         self.osrm_url = os.getenv("OSRM_URL", "https://router.project-osrm.org").rstrip("/")

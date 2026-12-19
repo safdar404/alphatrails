@@ -8,7 +8,7 @@ app_port: 7860
 pinned: false
 ---
 
-TerraFleet logistics GIS API. Source: https://github.com/safdar404/alphatrails
+TerraFleet logistics GIS API. Source: https://github.com/safdar404/terrafleet
 
 Set these in the Space's Settings > Variables and secrets:
 

@@ -58,3 +58,25 @@ def seed(db: Session) -> bool:
         db.add(plan)
     db.commit()
     return True
+
+
+def sync_admin(db: Session, email: str, password: str, keep_demo: bool = False) -> bool:
+    """Create or update the private admin from environment settings and switch off the public demo logins."""
+    if not password:
+        return False
+    org = db.scalars(select(Organization)).first()
+    if not org:
+        org = Organization(name="TerraFleet")
+        db.add(org)
+        db.flush()
+    user = db.scalars(select(User).where(User.email == email)).first()
+    if user is None:
+        user = User(org_id=org.id, email=email, name="Administrator", role="admin", hashed_password="")
+        db.add(user)
+    user.role, user.active, user.hashed_password = "admin", True, hash_password(password)
+    if not keep_demo:
+        demo = {u["email"] for u in json.loads(SEED.read_text())["users"]} - {email}
+        for u in db.scalars(select(User).where(User.email.in_(demo))):
+            u.active = False
+    db.commit()
+    return True

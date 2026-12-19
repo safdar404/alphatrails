@@ -15,7 +15,7 @@ from .db import Base, SessionLocal, engine
 from .models import AuditLog, User
 from .routers.admin import router as admin_router
 from .routers.api import router
-from .seed import seed
+from .seed import seed, sync_admin
 from .tracking import hub, run_tracker
 
 logging.basicConfig(level=logging.INFO)
@@ -34,6 +34,9 @@ def ensure_init():
         with SessionLocal() as db:
             if seed(db):
                 logging.getLogger("terrafleet").info("Demo data loaded")
+    with SessionLocal() as db:
+        if sync_admin(db, settings.admin_email, settings.admin_password, settings.keep_demo_logins):
+            logging.getLogger("terrafleet").info("Private admin account set from ADMIN_EMAIL / ADMIN_PASSWORD")
     _ready = True
 
 

@@ -1,12 +1,12 @@
 # TerraFleet
 
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/safdar404/alphatrails)
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/safdar404/terrafleet)
 
 Logistics GIS platform for dispatchers: warehouses, drop points, fleet tracking, weather and hazard areas, road closures, and delivery routes that divert around danger. Everything is shown on high-resolution Esri satellite imagery.
 
 ## Run it
 
-**Live site:** https://safdar404.github.io/alphatrails/ is the public website: header, spinning globe with freight lanes, shipment tracking, instant estimate, contact form and footer. **Sign in** opens the dispatch console (`app.html`). Without a backend it runs in demo mode in the browser.
+**Live site:** https://safdar404.github.io/terrafleet/ is the public website: header, spinning globe with freight lanes, shipment tracking, instant estimate, contact form and footer. **Sign in** opens the dispatch console (`app.html`). Without a backend it runs in demo mode in the browser.
 
 **Connect the live database with no card (Vercel + Neon).** Create a free PostgreSQL database on [Neon](https://neon.tech) and copy its connection string. Import this repository on [Vercel](https://vercel.com/new) (framework preset: Other, no build command) and add the environment variables `DATABASE_URL` (the Neon string), `SECRET_KEY` (a long random string) and `CORS_ORIGINS` (`https://safdar404.github.io`). Vercel runs the API from `api/index.py` as a serverless function and also serves the website. On Vercel, vehicle positions catch up on each request and the console refreshes every 4 seconds instead of using WebSockets. Then set `apiBase` in `frontend/js/config.js` to your Vercel address.
 
@@ -30,15 +30,18 @@ docker compose up -d --build
 
 Open http://your-server:8000. Put it behind HTTPS (nginx, Caddy or a cloud load balancer) before real use.
 
-## Demo accounts
+## Sign-in
 
-| Role | Email | Password |
-|---|---|---|
-| Admin | admin@terrafleet.io | Admin@123 |
-| Dispatcher | dispatch@terrafleet.io | Dispatch@123 |
-| Viewer | viewer@terrafleet.io | Viewer@123 |
+The live console has one private admin account. Its password is never stored in this repository: set these as secret environment variables on the API host (Vercel > Project > Settings > Environment Variables), then redeploy:
 
-Change or delete these accounts before going live, or set `SEED_DEMO=false` and create your own admin.
+| Variable | Value |
+|---|---|
+| `ADMIN_EMAIL` | the admin's email (default `admin@terrafleet.io`) |
+| `ADMIN_PASSWORD` | the admin's password (8+ characters) |
+
+When `ADMIN_PASSWORD` is set, the old demo accounts (admin, dispatch and viewer @terrafleet.io) are switched off; set `KEEP_DEMO_LOGINS=true` to keep them. The admin can add dispatchers and viewers from the Users page.
+
+Without a server (demo mode, all in the browser) the demo accounts in `frontend/js/seed.js` still work, but they only touch data in that browser.
 
 ## What it does
 

@@ -10,6 +10,6 @@
     { "src": "/api/(.*)", "dest": "api/index.py" },
     { "src": "/docs", "dest": "api/index.py" },
     { "src": "/openapi.json", "dest": "api/index.py" },
-    { "src": "/", "status": 308, "headers": { "Location": "https://safdar404.github.io/alphatrails/" } }
+    { "src": "/", "status": 308, "headers": { "Location": "https://safdar404.github.io/terrafleet/" } }
   ]
 }

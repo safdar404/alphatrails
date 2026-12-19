@@ -60,8 +60,7 @@
     hideApp();
     $('#login').hidden = false;
     $('#loginMode').textContent = api.mode === 'demo' ? 'Demo mode: data is stored in this browser.' : 'Connected to ' + (api.base || location.origin);
-    var accts = TF.SEED.users.map(function (u) { return '<button type="button" class="btn small" data-e="' + esc(u.email) + '" data-p="' + esc(u.password) + '">' + esc(u.role[0].toUpperCase() + u.role.slice(1)) + '</button>'; }).join('');
-    $('#demoAccounts').innerHTML = api.mode === 'demo' ? '<p>Demo accounts (one click to fill in):</p><div class="row">' + accts + '</div>' : '';
+    $('#demoAccounts').innerHTML = '';
     $('#loginEmail').focus();
   }
 
