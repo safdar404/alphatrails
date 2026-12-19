@@ -42,19 +42,32 @@
       baseKey = k; gBase.clearLayers();
       BASES[k].make().forEach(function (l) { gBase.addLayer(l); });
       el.classList.toggle('lf-imagery', k === 'satellite' || k === 'hybrid');
-      if (sw) [].forEach.call(sw.querySelectorAll('button'), function (b) { b.setAttribute('aria-pressed', b.dataset.base === k ? 'true' : 'false'); });
+      if (sw) {
+        [].forEach.call(sw.querySelectorAll('[data-base]'), function (b) { b.setAttribute('aria-checked', b.dataset.base === k ? 'true' : 'false'); });
+        sw.querySelector('.lf-cur').textContent = BASES[k].label;
+      }
       try { localStorage.setItem('tf.liveBase', k); } catch (e) { /* storage unavailable */ }
     }
     var card = el.parentNode, sw = document.createElement('div');
-    sw.className = 'lf-switch'; sw.setAttribute('role', 'group'); sw.setAttribute('aria-label', 'Map style');
-    sw.innerHTML = Object.keys(BASES).map(function (k) { return '<button type="button" data-base="' + k + '" aria-pressed="false">' + BASES[k].label + '</button>'; }).join('') +
+    sw.className = 'lf-switch';
+    sw.innerHTML = '<div class="lf-dd"><button type="button" class="lf-ddbtn" aria-haspopup="true" aria-expanded="false" title="Change map style">' +
+      '<span class="lf-ico" aria-hidden="true">\u25a6</span><span class="lf-cur"></span><span class="lf-car" aria-hidden="true">\u25be</span></button>' +
+      '<ul class="lf-menu" role="menu" aria-label="Map style">' + Object.keys(BASES).map(function (k) {
+        return '<li><button type="button" role="menuitemradio" data-base="' + k + '" aria-checked="false">' + BASES[k].label + '</button></li>'; }).join('') + '</ul></div>' +
       '<button type="button" class="lf-home" title="Reset view to the whole US" aria-label="Reset view">\u2302</button>';
     card.appendChild(sw);
     L.DomEvent.disableClickPropagation(sw); L.DomEvent.disableScrollPropagation(sw);
+    var ddBtn = sw.querySelector('.lf-ddbtn');
+    function openMenu(on) { sw.classList.toggle('open', on); ddBtn.setAttribute('aria-expanded', on ? 'true' : 'false'); }
     sw.addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b) return;
-      if (b.classList.contains('lf-home')) map.flyToBounds(USA, { padding: [6, 6], duration: 0.8 }); else setBase(b.dataset.base);
+      if (b === ddBtn) openMenu(!sw.classList.contains('open'));
+      else if (b.classList.contains('lf-home')) { openMenu(false); map.flyToBounds(USA, { padding: [6, 6], duration: 0.8 }); }
+      else { setBase(b.dataset.base); openMenu(false); }
     });
+    document.addEventListener('click', function (e) { if (!sw.contains(e.target)) openMenu(false); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') openMenu(false); });
+    map.on('movestart', function () { openMenu(false); });
     var saved = null; try { saved = localStorage.getItem('tf.liveBase'); } catch (e) { /* storage unavailable */ }
     setBase(BASES[saved] ? saved : 'dark');
 

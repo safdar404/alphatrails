@@ -80,15 +80,23 @@ img{max-width:100%}
 .lf-roads{filter:grayscale(1) brightness(1.4)}
 .live-map{cursor:grab}.live-map.leaflet-dragging,.live-map:active{cursor:grabbing}
 .live-map.lf-active{box-shadow:inset 0 0 0 2px rgba(41,211,245,.55)}
-.lf-switch{position:absolute;z-index:600;top:62px;right:12px;display:flex;gap:2px;padding:3px;border-radius:9px;background:rgba(7,14,24,.82);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.12)}
-.lf-switch button{border:0;background:transparent;color:#c9d6e8;font:600 12px var(--font);padding:6px 10px;border-radius:6px;cursor:pointer}
-.lf-switch button:hover{background:rgba(255,255,255,.1);color:#fff}
-.lf-switch button[aria-pressed="true"]{background:var(--orange);color:#fff}
-.lf-switch .lf-home{font-size:15px;line-height:1;padding:5px 9px;border-left:1px solid rgba(255,255,255,.15);border-radius:0 6px 6px 0}
+.lf-switch{position:absolute;z-index:600;top:62px;right:12px;display:flex;gap:6px;align-items:flex-start}
+.lf-dd{position:relative}
+.lf-ddbtn,.lf-home{display:flex;align-items:center;gap:7px;border:1px solid rgba(255,255,255,.14);background:rgba(7,14,24,.85);backdrop-filter:blur(8px);color:#fff;font:600 12.5px var(--font);padding:7px 11px;border-radius:9px;cursor:pointer}
+.lf-ddbtn:hover,.lf-home:hover,.lf-switch.open .lf-ddbtn{border-color:var(--orange)}
+.lf-ico{color:var(--orange);font-size:14px;line-height:1}.lf-car{font-size:11px;color:#9fb0c4;transition:transform .2s}
+.lf-switch.open .lf-car{transform:rotate(180deg)}
+.lf-home{font-size:15px;line-height:1;padding:6px 10px}
+.lf-menu{display:none;position:absolute;right:0;top:calc(100% + 6px);min-width:150px;list-style:none;margin:0;padding:5px;border-radius:10px;background:rgba(7,14,24,.95);border:1px solid rgba(255,255,255,.14);box-shadow:0 12px 30px rgba(0,0,0,.45)}
+.lf-switch.open .lf-menu{display:block}
+.lf-menu button{display:flex;align-items:center;gap:8px;width:100%;border:0;background:transparent;color:#c9d6e8;font:600 12.5px var(--font);padding:8px 10px;border-radius:6px;cursor:pointer;text-align:left}
+.lf-menu button::before{content:"";width:8px;height:8px;border-radius:50%;border:1.5px solid #5b6b80;flex:none}
+.lf-menu button:hover{background:rgba(255,255,255,.08);color:#fff}
+.lf-menu button[aria-checked="true"]{color:#fff}.lf-menu button[aria-checked="true"]::before{background:var(--orange);border-color:var(--orange)}
 .lf-hint{position:absolute;z-index:600;left:50%;top:50%;transform:translate(-50%,-50%);padding:10px 16px;border-radius:10px;background:rgba(7,14,24,.85);color:#fff;font:600 13px var(--font);pointer-events:none;opacity:0;transition:opacity .25s}
 .lf-hint.show{opacity:1}
 .live-map.lf-imagery .lf-halo{opacity:.7}
-@media (max-width:560px){.lf-switch{top:auto;bottom:52px;right:8px}.lf-switch button{padding:5px 7px;font-size:11px}}
+@media (max-width:560px){.lf-switch{top:auto;bottom:52px;right:8px}.lf-menu{top:auto;bottom:calc(100% + 6px)}}
 .lf-tip{background:#0b1622!important;color:#fff!important;border:1px solid #2a3a4c!important;font:600 12px var(--font)!important}
 .lf-pop{font:13px/1.45 var(--font);min-width:210px}.lf-pop span{color:#5b6b80}.lf-pop .lf-det{color:#a75400}
 .lf-bar{height:5px;border-radius:3px;background:#e6ebf2;margin:6px 0}.lf-bar i{display:block;height:100%;border-radius:3px;background:var(--orange)}
