@@ -131,7 +131,7 @@ img{max-width:100%}
 .truck-table tr{cursor:pointer}.truck-table tbody tr:hover{background:#13212f}
 .truck-table small{display:block;color:#8193a8;font-size:12px}
 .tbar{height:5px;border-radius:3px;background:#22344a;width:90px;margin-top:6px}.tbar i{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,#29d3f5,#3ddc84)}
-.tst{display:inline-block;padding:3px 9px;border-radius:99px;font-size:12px;font-weight:700;background:#123524;color:#3ddc84}
+.tst{display:inline-block;white-space:nowrap;padding:3px 9px;border-radius:99px;font-size:12px;font-weight:700;background:#123524;color:#3ddc84}
 .tst.delayed{background:#3a2f0c;color:#ffc83d}
 @media (max-width:980px){.live-grid{grid-template-columns:minmax(0,1fr)}.live-kpis{grid-template-columns:repeat(2,auto)}}
 @media (max-width:900px){.hero-in{grid-template-columns:minmax(0,1fr);padding-top:36px}}
