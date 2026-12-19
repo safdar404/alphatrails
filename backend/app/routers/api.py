@@ -23,6 +23,7 @@ router = APIRouter(prefix="/api")
 # ---------------- auth ----------------
 @router.post("/auth/login", response_model=S.TokenOut, tags=["auth"])
 def login(data: S.LoginIn, request: Request, db: Session = Depends(get_db)):
+    _rate_limit(request, limit=10, window=60.0, bucket="login")
     request.state.audit_user = data.email.lower()
     user = db.scalars(select(User).where(func.lower(User.email) == data.email.lower())).first()
     if not user or not user.active or not verify_password(data.password, user.hashed_password):
@@ -282,9 +283,10 @@ def tracking_snapshot(user: User = Depends(current_user)):
 _hits: dict[str, deque] = defaultdict(deque)
 
 
-def _rate_limit(request: Request, limit: int = 5, window: float = 60.0):
+def _rate_limit(request: Request, limit: int = 5, window: float = 60.0, bucket: str = "public"):
     ip = request.client.host if request.client else "unknown"
-    q, t = _hits[ip], time.monotonic()
+    key = f"{bucket}:{ip}"
+    q, t = _hits[key], time.monotonic()
     while q and t - q[0] > window:
         q.popleft()
     if len(q) >= limit:
