@@ -20,7 +20,7 @@
   var FEATURES = [
     ['Live truck tracking', 'Every truck reports its position on real highways, with speed, progress and ETA for each stop.', '#live', 'Watch the fleet'],
     ['Road-network routing', 'Routes follow interstates and state highways, with distances measured on the road, in km and miles.', '#track', 'Follow a route'],
-    ['Automatic detours', 'A closure or severe hazard on the road triggers a detour over alternate roads, with the extra distance shown.', '#top', 'See detours on the map'],
+    ['Automatic detours', 'A closure or severe hazard on the road triggers a detour over alternate roads, with the extra distance shown.', '#main', 'See detours on the map'],
     ['Live ETAs', 'Arrival times recalculate as trucks move, for every remaining stop.', '#track', 'Check an ETA'],
     ['Alerts', 'Trucks inside hazard areas, late runs and detours are flagged at once to dispatch.', 'app.html', 'Open the console'],
     ['Roles and access', 'Admins, dispatchers and viewers each see and do only what they should.', 'app.html', 'Sign in']
@@ -77,7 +77,7 @@
         '<button type="button" class="hub-ship" data-ship="' + esc(h.name) + '">Ship from here</button></li>';
     }).join('') || '<li class="hub-none">No hub matches \u201c' + esc(q) + '\u201d.</li>';
   }
-  function scrollToId(id) { var el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
+  function scrollToId(id) { if (id === 'top') { scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); return; } var el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
   function pickService(mode) { var m = $('#qMode'); if (m && mode) { m.value = mode; estimate(); } scrollToId('quote'); setTimeout(function () { $('#qKg').focus({ preventScroll: true }); }, 500); }
   function shipFrom(name) {
     var i = PLACES.findIndex(function (p) { return p[0] === name; }); if (i < 0) return;

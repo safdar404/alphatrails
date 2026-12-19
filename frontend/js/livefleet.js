@@ -186,7 +186,7 @@
     }
     function focusTruck(code) {
       var m = markers[code]; if (!m) return;
-      document.getElementById('top').scrollIntoView({ behavior: 'smooth' });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       map.flyTo(m.getLatLng(), 8, { duration: 0.8 }); setTimeout(function () { m.openPopup(); }, 850);
     }
     document.addEventListener('click', function (e) {
