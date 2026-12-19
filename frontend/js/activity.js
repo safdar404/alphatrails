@@ -30,7 +30,7 @@
             var p = prev[i.truck]; if (!p) return;
             if (i.plan && (!p.plan || p.plan !== i.plan || i.pct + 5 < p.pct)) fresh.push(add('depart', i, 'departed ' + (i.origin || 'the hub') + ' on ' + i.route, when));
             else if (i.plan && p.plan === i.plan && p.next && i.next !== p.next) fresh.push(add('deliver', i, 'delivered at ' + p.next + (i.next ? ', now heading for ' + i.next : ''), when));
-            if (p.plan && !i.plan) fresh.push(add('done', p, 'completed ' + p.route + ' and is back at base', when));
+            if (p.plan && !i.plan) fresh.push(add('done', p, 'completed ' + p.route + ', all stops delivered', when));
             if (i.plan && i.status === 'delayed' && p.status !== 'delayed') fresh.push(add('delay', i, 'slowed on ' + i.route + ' (weather or detour on the road)', when));
             else if (i.plan && p.status === 'delayed' && i.status === 'en_route') fresh.push(add('ok', i, 'is back up to speed on ' + i.route, when));
           });

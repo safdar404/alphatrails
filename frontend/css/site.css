@@ -73,9 +73,9 @@ img{max-width:100%}
 .live-legend{position:absolute;z-index:500;left:12px;bottom:12px;display:flex;gap:12px;list-style:none;margin:0;padding:6px 10px;border-radius:8px;background:rgba(7,14,24,.78);font-size:12px;color:#c9d6e8}
 .live-legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:middle}
 .live-legend .ok{background:#3ddc84}.live-legend .late{background:#ffc83d}.live-legend .haz{background:rgba(255,200,61,.5);border-radius:2px}.live-legend .cl{background:#ff4d4d}
-.lf-truck span{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#0b1622;border:2px solid var(--c);box-shadow:0 0 10px var(--c);transition:transform .6s}
-.lf-truck svg{width:12px;height:12px;fill:var(--c)}
-.lf-truck.idle span{width:10px;height:10px;margin:6px;box-shadow:none;background:var(--c);border-color:#0b1622}
+.lf-truck span{display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:#0b1622;border:2px solid var(--c);box-shadow:0 0 10px var(--c);transition:transform .6s}
+.lf-truck svg{width:10px;height:10px;fill:var(--c)}
+.lf-truck.idle span{width:8px;height:8px;margin:5px;box-shadow:none;background:var(--c);border-color:#0b1622}
 .lf-roads{filter:grayscale(1) brightness(1.4)}
 .lf-tip{background:#0b1622!important;color:#fff!important;border:1px solid #2a3a4c!important;font:600 12px var(--font)!important}
 .lf-pop{font:13px/1.45 var(--font);min-width:210px}.lf-pop span{color:#5b6b80}.lf-pop .lf-det{color:#a75400}
@@ -92,7 +92,7 @@ img{max-width:100%}
 .feed-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}.feed-head b{font-family:var(--display);font-size:16px}
 .feed-head .muted{margin-left:auto;color:#8193a8}
 .feed-head input{margin-left:auto;background:#0b1622;border:1px solid #26384d;border-radius:8px;color:#fff;padding:7px 10px;font:13px var(--font);min-width:0;width:min(260px,50%)}
-.feed{list-style:none;margin:0;padding:0;max-height:440px;overflow:auto}
+.feed{list-style:none;margin:0;padding:0;max-height:440px;overflow:auto;scrollbar-color:#2a3d54 transparent;scrollbar-width:thin}
 .feed-item{display:flex;gap:10px;padding:9px 6px;border-bottom:1px solid #1a2838;cursor:pointer;animation:feedIn .4s ease}
 .feed-item:hover{background:#13212f}
 .feed-item i{width:9px;height:9px;border-radius:50%;margin-top:7px;flex:none}
@@ -100,7 +100,7 @@ img{max-width:100%}
 .feed-meta{font-size:11.5px;color:#8193a8;letter-spacing:.02em}
 .feed-empty{color:#8193a8;padding:10px 4px}
 @keyframes feedIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
-.truck-table-wrap{max-height:440px;overflow:auto}
+.truck-table-wrap{max-height:440px;overflow:auto;scrollbar-color:#2a3d54 transparent;scrollbar-width:thin}
 .truck-table{width:100%;border-collapse:collapse;font-size:13.5px}
 .truck-table th{position:sticky;top:0;background:#101b28;text-align:left;font-weight:600;color:#8193a8;padding:8px 10px;border-bottom:1px solid #22344a;font-size:12px;text-transform:uppercase;letter-spacing:.05em}
 .truck-table td{padding:9px 10px;border-bottom:1px solid #1a2838;vertical-align:top}

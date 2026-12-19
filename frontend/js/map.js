@@ -23,7 +23,7 @@
   };
   var HAZ = { storm: 'Storm', snow: 'Snow', rain: 'Rain', wind: 'Wind', flood: 'Flood', fire: 'Fire' };
   var HAZ_SYM = { storm: '\u26a1', snow: '\u2744', rain: '\u2614', wind: '\u2248', flood: '\u224b', fire: '\u25b2' };
-  function divIcon(html, w, h, ax, ay) { return L.divIcon({ className: 'mk', html: html, iconSize: [w, h], iconAnchor: [ax, ay] }); }
+  function divIcon(html, w, h, ax, ay, cls) { return L.divIcon({ className: 'mk' + (cls ? ' ' + cls : ''), html: html, iconSize: [w, h], iconAnchor: [ax, ay] }); }
   function vehColor(st) { return st === 'delayed' ? C.amber : st === 'maintenance' ? C.red : st === 'idle' ? '#cfd8e0' : C.green; }
 
   /* United States coverage: whole country plus regional jump extents [[south, west], [north, east]]. */
@@ -136,7 +136,7 @@
     renderPlaces: function (warehouses, drops, dropState, onClick) {
       L_.warehouses.clearLayers(); L_.drops.clearLayers();
       warehouses.forEach(function (w) {
-        L.marker([w.lat, w.lng], { icon: divIcon(ICON.warehouse, 30, 30, 15, 15), title: w.code + ' ' + w.name })
+        L.marker([w.lat, w.lng], { icon: divIcon(ICON.warehouse, 30, 30, 15, 15, 'wh'), title: w.code + ' ' + w.name })
           .bindTooltip(esc(w.code) + ' \u00b7 ' + esc(w.name), { permanent: true, direction: 'right', offset: [14, 0], className: 'lbl wh' })
           .on('click', function () { onClick('warehouse', w); }).addTo(L_.warehouses);
       });
@@ -153,7 +153,7 @@
       vehicles.forEach(function (v) {
         if (v.lat == null || v.lng == null) return;
         seen[v.id] = 1;
-        var lab = labelFor(v), icon = divIcon(ICON.truck(vehColor(v.status), v.heading), 34, 34, 17, 17), m = vehMarkers[v.id];
+        var lab = labelFor(v), icon = divIcon(ICON.truck(vehColor(v.status), v.heading), 34, 34, 17, 17, 'veh'), m = vehMarkers[v.id];
         if (!m) {
           m = vehMarkers[v.id] = L.marker([v.lat, v.lng], { icon: icon, zIndexOffset: 1000, title: v.code })
             .bindTooltip('', { permanent: true, direction: 'bottom', offset: [0, 14], className: 'lbl' })
