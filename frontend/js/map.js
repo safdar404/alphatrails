@@ -93,7 +93,7 @@
       L_.vehicles = L.layerGroup().addTo(map);
       L_.draft = L.layerGroup().addTo(map);
       this.setBase('satellite');
-      var zl = function () { map.getContainer().classList.toggle('z-low', map.getZoom() < 7); };
+      var zl = function () { var z = map.getZoom(), c = map.getContainer(); c.classList.toggle('z-low', z < 7); c.classList.toggle('z-xlow', z < 5.5); };
       map.on('zoomend', zl); zl();
       map.on('click', function (e) {
         if (picking) { var cb = picking; TF.Map.stopPick(); cb(e.latlng); }

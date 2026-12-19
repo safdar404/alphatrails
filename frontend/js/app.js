@@ -164,7 +164,7 @@
     (msg.plans || []).forEach(function (t) {
       S.tick[t.plan_id] = t;
       var p = byId(S.plans, t.plan_id);
-      if (p) { p.progress_km = t.progress_km; if (t.status && p.status !== t.status) { p.status = t.status; statusChanged = true; if (t.status === 'completed') ui.toast(p.code + ' completed all deliveries'); } }
+      if (p) { p.progress_km = t.progress_km; if (t.status && p.status !== t.status) { p.status = t.status; statusChanged = true; if (t.status === 'completed' && (S.focusPlan === p.id || S.plans.length <= 12)) ui.toast(p.code + ' completed all deliveries'); } }
     });
     M.renderVehicles(S.vehicles, vehicleLabel, onMapClick);
     var now = Date.now();
@@ -201,7 +201,9 @@
     S.warehouses.forEach(function (w) { pts.push([w.lng, w.lat]); });
     S.drops.forEach(function (d) { pts.push([d.lng, d.lat]); });
     S.vehicles.forEach(function (v) { if (v.lat != null) pts.push([v.lng, v.lat]); });
-    M.fit(pts);
+    // frame the lower 48 states; Alaska and Hawaii are one click away in "Jump to region"
+    var lower48 = pts.filter(function (c) { return c[0] > -126 && c[0] < -66 && c[1] > 24 && c[1] < 50; });
+    M.fit(lower48.length ? lower48 : pts);
   }
 
   /* ---------- routing between views ---------- */
