@@ -21,6 +21,17 @@ def client():
         yield c
 
 
+@pytest.fixture(autouse=True)
+def reset_rate_limit_state():
+    # Each test gets a clean in-memory throttle; the dedicated rate-limit test
+    # still verifies that repeated attempts within one test are blocked.
+    from app.routers.api import _hits
+
+    _hits.clear()
+    yield
+    _hits.clear()
+
+
 def token(client, email="admin@terrafleet.io", pw="Admin@123"):
     r = client.post("/api/auth/login", json={"email": email, "password": pw})
     assert r.status_code == 200, r.text
@@ -33,6 +44,17 @@ def test_login_and_me(client):
     me = client.get("/api/auth/me", headers=h).json()
     assert me["user"]["role"] == "admin" and "manage_users" in me["permissions"]
     assert client.get("/api/warehouses").status_code == 401
+
+
+def test_login_rate_limit(client):
+    from app.routers.api import _hits
+
+    _hits.clear()
+    payload = {"email": "admin@terrafleet.io", "password": "incorrect"}
+    for _ in range(10):
+        assert client.post("/api/auth/login", json=payload).status_code == 401
+    assert client.post("/api/auth/login", json=payload).status_code == 429
+    _hits.clear()
 
 
 def test_seed_and_stats(client):
