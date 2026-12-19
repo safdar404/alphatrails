@@ -70,6 +70,15 @@ async def init_on_first_request(request, call_next):
     t0 = time.perf_counter()
     response = await call_next(request)
     path = request.url.path
+    # Public read endpoints are the same for every visitor: let the CDN answer repeat requests for a few
+    # seconds so the database is queried at most once per window, however many people are watching.
+    if request.method == "GET" and response.status_code == 200 and path.startswith("/api/public/") and "cache-control" not in response.headers:
+        ttl = 60 if path.startswith("/api/public/network") else 4
+        response.headers["Cache-Control"] = f"public, max-age=0, s-maxage={ttl}, stale-while-revalidate={ttl * 5}"
+        # public data, no credentials: one cached copy must work for every site that embeds it
+        response.headers["Access-Control-Allow-Origin"] = "*"
+        if "vary" in response.headers:
+            del response.headers["vary"]
     if request.method in ("POST", "PUT", "PATCH", "DELETE") and path.startswith("/api/"):
         email = getattr(request.state, "audit_user", "")
         auth = request.headers.get("authorization", "") if not email else ""
