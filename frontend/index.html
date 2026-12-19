@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TerraFleet | Global freight, tracked on live satellite maps</title>
-<meta name="description" content="TerraFleet moves freight by road, air and ocean, and tracks every shipment on live satellite maps with automatic rerouting around weather and road closures.">
+<title>TerraFleet | US road freight, tracked live on every highway</title>
+<meta name="description" content="TerraFleet is a US road freight carrier: full and part truckloads from 46 city hubs, every truck tracked live on real highways and rerouted around weather, floods, wildfires and road closures.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23F26B1D'/%3E%3Cpath d='M7 21h12V11H7zM19 14h4l3 4v3h-7z' fill='%23fff'/%3E%3Ccircle cx='11' cy='22' r='2.4' fill='%230B2545'/%3E%3Ccircle cx='22' cy='22' r='2.4' fill='%230B2545'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700;800&family=Inter:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="css/site.css?v=20261219c">
+<link rel="stylesheet" href="css/site.css?v=20261219h">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -19,6 +19,7 @@
     <a class="logo" href="#top" aria-label="TerraFleet home"><span class="mark" aria-hidden="true"></span>TerraFleet</a>
     <nav class="nav" id="nav" aria-label="Main">
       <a href="#services">Services</a>
+      <a href="#live">Live fleet</a>
       <a href="#track">Tracking</a>
       <a href="#network">Network</a>
       <a href="#platform">Platform</a>
@@ -38,20 +39,23 @@
 <section class="hero">
   <div class="wrap hero-in">
     <div class="hero-copy">
-      <p class="kicker">Road, air and ocean freight</p>
-      <h1>Every shipment on one live map, rerouted before the storm hits</h1>
-      <p class="lead">TerraFleet plans, moves and tracks your cargo across our hub network. Our dispatchers watch each vehicle on high-resolution satellite imagery and divert routes around severe weather and road closures automatically.</p>
+      <p class="kicker">Road freight across the United States</p>
+      <h1>Every truck on the road, live. Rerouted before the closure hits.</h1>
+      <p class="lead">Full and part truckloads from hubs in every major US city. Each truck follows real highway routes, reports its position live, and is detoured over alternate roads around storms, floods, wildfires, landslides and closures.</p>
       <form class="track-box" id="heroTrack" novalidate>
         <label for="heroCode" class="sr">Tracking number</label>
         <input id="heroCode" placeholder="Tracking number, e.g. P-1001" autocomplete="off">
         <button class="btn orange" type="submit">Track</button>
       </form>
       <p class="hint">Try <button type="button" class="chip" data-code="P-1001">P-1001</button> <button type="button" class="chip" data-code="P-1002">P-1002</button> <button type="button" class="chip" data-code="P-1003">P-1003</button></p>
-      <div class="hero-btns"><a class="btn white" href="#quote">Get a quote</a><a class="btn line" href="app.html">Open dispatch console</a></div>
+      <div class="hero-btns"><a class="btn white" href="#quote">Get a quote</a><a class="btn line" href="#live">See the live fleet</a></div>
     </div>
-    <div class="hero-globe">
-      <canvas id="globe" aria-label="Rotating globe showing TerraFleet ocean, air and road freight lanes" role="img"></canvas>
-      <ul class="legend"><li><i class="sea"></i>Ocean lanes</li><li><i class="air"></i>Air lanes</li><li><i class="road"></i>Road lanes</li></ul>
+    <div class="hero-live">
+      <div class="live-card">
+        <div class="live-hud"><span class="live-dot" aria-hidden="true"></span><b>LIVE</b><span id="liveSummary">Connecting to the fleet…</span></div>
+        <div id="heroMap" class="live-map" role="region" aria-label="Live map of TerraFleet trucks on US roads"></div>
+        <ul class="live-legend"><li><i class="ok"></i>On schedule</li><li><i class="late"></i>Delayed</li><li><i class="haz"></i>Hazard</li><li><i class="cl"></i>Closure</li></ul>
+      </div>
     </div>
   </div>
 </section>
@@ -62,14 +66,29 @@
     <div><b data-k="vehicles">&ndash;</b><span>Vehicles in the fleet</span></div>
     <div><b data-k="active_routes">&ndash;</b><span>Routes on the road now</span></div>
     <div><b data-k="drop_points">&ndash;</b><span>Delivery points served</span></div>
+    <div><b data-k="road_km">&ndash;</b><span>Road miles in progress</span></div>
   </div>
   <p class="wrap note" id="statsNote">Figures from the live operations database.</p>
 </section>
 
+<section class="sec live-sec" id="live">
+  <div class="wrap">
+    <div class="live-head">
+      <div><h2>Live fleet activity</h2><p class="sec-lead">What our trucks are doing right now: departures, deliveries, slowdowns and detours, as they happen on the road.</p></div>
+      <div class="live-kpis" id="liveKpis"></div>
+    </div>
+    <div class="live-grid">
+      <div class="card live-feed-card"><div class="feed-head"><span class="live-dot" aria-hidden="true"></span><b>Activity feed</b><span class="muted small" id="feedUpdated"></span></div><ul class="feed" id="liveFeed" aria-live="polite"></ul></div>
+      <div class="card live-table-card"><div class="feed-head"><b>Trucks on the road</b><input id="truckFilter" type="search" placeholder="Filter by truck, route or city" aria-label="Filter trucks"></div>
+        <div class="truck-table-wrap"><table class="truck-table"><thead><tr><th>Truck</th><th>Route</th><th>Next stop</th><th>Progress</th><th>Status</th></tr></thead><tbody id="truckRows"></tbody></table></div></div>
+    </div>
+  </div>
+</section>
+
 <section class="sec" id="services">
   <div class="wrap">
-    <h2>Freight services</h2>
-    <p class="sec-lead">One partner for the whole journey, from the factory gate to the customer's door.</p>
+    <h2>Road freight services</h2>
+    <p class="sec-lead">One carrier, one live map: from the dock door to the customer, on US highways.</p>
     <div class="cards" id="serviceCards"></div>
   </div>
 </section>
@@ -99,8 +118,8 @@
 <section class="sec dark" id="network">
   <div class="wrap net-grid">
     <div>
-      <h2>A network built around your lanes</h2>
-      <p class="sec-lead">Regional hubs feed long-haul ocean and air lanes, with road fleets covering the last mile. Every hub, vehicle and stop sits in one operations database.</p>
+      <h2>Hubs in every major US city</h2>
+      <p class="sec-lead">From Seattle to Miami and Anchorage to Honolulu, our road hubs dispatch trucks on interstate and state highway routes. Every hub, truck and stop sits in one operations database.</p>
       <ul class="hubs" id="hubList"></ul>
     </div>
     <div class="steps">
@@ -127,8 +146,8 @@
   <div class="wrap quote-grid">
     <div>
       <h2>Get an instant estimate</h2>
-      <p class="sec-lead">Pick the lane, mode and weight for an indicative price and transit time, then send it to our team for a firm quote.</p>
-      <p class="muted small">Estimates use great-circle distance, typical speeds per mode and published base rates. The firm quote can differ.</p>
+      <p class="sec-lead">Pick the lane, service and weight for an indicative road price and transit time, then send it to our team for a firm quote.</p>
+      <p class="muted small">Estimates use typical highway distance between hubs, US hours-of-service driving limits and published base rates. The firm quote can differ.</p>
     </div>
     <form class="card form" id="quoteForm" novalidate>
       <div class="g2">
@@ -136,7 +155,7 @@
         <label>To<select id="qTo"></select></label>
       </div>
       <div class="g2">
-        <label>Mode<select id="qMode"><option value="ocean">Ocean freight</option><option value="air">Air freight</option><option value="road">Road freight</option></select></label>
+        <label>Service<select id="qMode"><option value="ftl">Full truckload (FTL)</option><option value="ltl">Less than truckload (LTL)</option><option value="expedited">Expedited team drivers</option><option value="reefer">Temperature controlled</option></select></label>
         <label>Weight (kg)<input id="qKg" type="number" min="1" max="100000" step="1" value="1200"></label>
       </div>
       <div class="estimate" id="qOut" aria-live="polite"></div>
@@ -174,16 +193,16 @@
   <div class="wrap ftr-in">
     <div class="ftr-brand">
       <a class="logo" href="#top"><span class="mark" aria-hidden="true"></span>TerraFleet</a>
-      <p>Road, air and ocean freight with live satellite tracking and automatic weather rerouting.</p>
+      <p>US road freight with live truck tracking on real highways and automatic detours around weather and closures.</p>
       <a class="btn orange small" href="#quote">Get a quote</a>
     </div>
-    <div><h4>Services</h4><a href="#services">Road freight</a><a href="#services">Air freight</a><a href="#services">Ocean freight</a><a href="#services">Warehousing</a></div>
-    <div><h4>Customers</h4><a href="#track">Track a shipment</a><a href="#quote">Instant estimate</a><a href="#contact">Contact sales</a><a href="app.html">Sign in</a></div>
+    <div><h4>Services</h4><a href="#services">Full truckload</a><a href="#services">Less than truckload</a><a href="#services">Expedited</a><a href="#services">Temperature controlled</a></div>
+    <div><h4>Customers</h4><a href="#live">Live fleet map</a><a href="#track">Track a shipment</a><a href="#quote">Instant estimate</a><a href="#contact">Contact sales</a><a href="app.html">Sign in</a></div>
     <div><h4>Platform</h4><a href="app.html">Dispatch console</a><a href="#platform">Features</a><a href="#network">Network</a><a href="admin.html">Backend dashboard</a><a id="apiDocs" href="#" hidden>API documentation</a></div>
   </div>
   <div class="wrap ftr-bottom">
     <span>&copy; <span id="year"></span> TerraFleet</span>
-    <span>Satellite imagery &copy; Esri, Maxar, Earthstar Geographics</span>
+    <span>Maps &copy; Esri, HERE, Garmin, Maxar &middot; Routing &copy; OSRM, OpenStreetMap contributors</span>
     <span id="modeNote"></span>
     <a href="https://his-ai-agentic-solutions.lovable.app/" rel="noopener">Built by HIS AI Agentic Solutions</a>
   </div>
@@ -191,16 +210,14 @@
 
 <div class="toast" id="toast" role="status" hidden></div>
 
-<script src="vendor/d3.min.js"></script>
-<script src="vendor/topojson-client.min.js"></script>
-<script src="vendor/land-110m.js"></script>
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/turf.min.js"></script>
-<script src="js/config.js?v=20261219c"></script>
-<script src="js/seed.js?v=20261219c"></script>
-<script src="js/geo.js?v=20261219c"></script>
-<script src="js/api.js?v=20261219c"></script>
-<script src="js/globe.js?v=20261219c"></script>
-<script src="js/site.js?v=20261219c"></script>
+<script src="js/config.js?v=20261219h"></script>
+<script src="js/seed.js?v=20261219h"></script>
+<script src="js/geo.js?v=20261219h"></script>
+<script src="js/api.js?v=20261219h"></script>
+<script src="js/activity.js?v=20261219h"></script>
+<script src="js/livefleet.js?v=20261219h"></script>
+<script src="js/site.js?v=20261219h"></script>
 </body>
 </html>

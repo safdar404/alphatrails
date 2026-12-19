@@ -210,3 +210,11 @@ def test_admin_dashboard(client):
     assert client.get("/api/admin/tables/secrets", headers=h).status_code == 404
     d = token(client, "dispatch@terrafleet.io", "Dispatch@123")
     assert client.get("/api/admin/overview", headers=d).status_code == 403
+
+
+def test_public_live_fleet(client):
+    live = client.get("/api/public/live?routes=true").json()
+    assert live["trucks"] and live["hubs"] and "routes" in live
+    moving = [t for t in live["trucks"] if t.get("plan")]
+    assert moving and {"route", "next_stop", "pct", "road_km"} <= set(moving[0])
+    assert "routes" not in client.get("/api/public/live").json()

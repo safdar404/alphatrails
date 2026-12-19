@@ -3,6 +3,7 @@ from collections import defaultdict, deque
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from shapely.geometry import LineString
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -311,6 +312,48 @@ def public_network(db: Session = Depends(get_db)):
     return {"organization": org.name, "warehouses": len(hubs), "drop_points": count(DropPoint), "vehicles": count(Vehicle),
             "active_routes": count(Plan, Plan.status == "active"), "completed_routes": count(Plan, Plan.status == "completed"),
             "hubs": [{"code": h.code, "name": h.name, "lat": round(h.lat, 3), "lng": round(h.lng, 3)} for h in hubs]}
+
+
+@router.get("/public/live", tags=["public"])
+def public_live(request: Request, routes: bool = False, db: Session = Depends(get_db)):
+    """Live road-fleet picture for the public website: truck positions, current runs, hazards and closures."""
+    _rate_limit(request, limit=40)
+    catch_up()
+    db.expire_all()
+    org = _public_org(db)
+    whs = {w.id: w for w in db.scalars(select(Warehouse).where(Warehouse.org_id == org.id)).all()}
+    drops = {d.id: d.name for d in db.scalars(select(DropPoint).where(DropPoint.org_id == org.id)).all()}
+    active = {p.vehicle_id: p for p in db.scalars(select(Plan).where(Plan.org_id == org.id, Plan.status == "active")).all()}
+    trucks, lines = [], []
+    for v in db.scalars(select(Vehicle).where(Vehicle.org_id == org.id).order_by(Vehicle.code)).all():
+        if v.lat is None or v.lng is None:
+            continue
+        t = {"code": v.code, "name": v.name, "type": v.type, "status": v.status, "lat": round(v.lat, 4), "lng": round(v.lng, 4),
+             "heading": round(v.heading or 0, 1), "speed_kmh": round(v.speed_kmh or 0, 1)}
+        p = active.get(v.id)
+        if p:
+            eta = plan_eta(p, settings.avg_speed_kmh)
+            nxt = next((x["stop_id"] for x in eta["etas"]), None)
+            wh = whs.get(p.warehouse_id)
+            t.update({"plan": p.code, "route": p.name, "origin": wh.name if wh else "", "next_stop": drops.get(nxt),
+                      "eta": eta["etas"][0]["eta"] if eta["etas"] else None, "pct": round(eta["pct"], 1),
+                      "delivered": len(eta["completed"]), "stops": len(p.stop_ids or []),
+                      "road_km": (p.route or {}).get("metrics", {}).get("final_km"),
+                      "detour": [d["around"] for d in (p.route or {}).get("diversions", [])]})
+            if routes and (p.route or {}).get("final"):
+                ln = LineString(p.route["final"]).simplify(0.01, preserve_topology=False)
+                lines.append({"plan": p.code, "coords": [[round(x, 3), round(y, 3)] for x, y in ln.coords]})
+        trucks.append(t)
+    hz = db.scalars(select(Hazard).where(Hazard.org_id == org.id, Hazard.active.is_(True))).all()
+    cl = db.scalars(select(Closure).where(Closure.org_id == org.id, Closure.active.is_(True))).all()
+    out = {"at": datetime.now(timezone.utc).isoformat(), "organization": org.name, "trucks": trucks,
+           "hazards": [{"name": h.name, "kind": h.kind, "severity": h.severity, "detail": h.detail,
+                        "coords": h.geometry["coordinates"][0]} for h in hz],
+           "closures": [{"name": c.name, "reason": c.reason, "lat": c.lat, "lng": c.lng, "radius_km": c.radius_km} for c in cl],
+           "hubs": [{"code": w.code, "name": w.name, "lat": round(w.lat, 3), "lng": round(w.lng, 3)} for w in whs.values()]}
+    if routes:
+        out["routes"] = lines
+    return out
 
 
 @router.get("/public/track/{code}", tags=["public"])

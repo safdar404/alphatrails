@@ -1,4 +1,4 @@
-/* TerraFleet public website: header, live figures, tracking, estimate and contact forms. */
+/* TerraFleet public website: header, live figures, live fleet map and feed, tracking, estimate and contact forms. */
 (function () {
   'use strict';
   var TF = window.TF, api = null;
@@ -8,36 +8,32 @@
   function toast(msg) { var t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(t._h); t._h = setTimeout(function () { t.hidden = true; }, 4000); }
   function fmtTime(iso) { try { var d = new Date(iso); return d.toLocaleDateString([], { weekday: 'short' }) + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } }
 
+  var TRUCK = '<path d="M2 7h12v9H2zM14 10h4l4 4v2h-8z"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/>';
   var SERVICES = [
-    ['Road freight', 'Full and part loads across the region, with every truck tracked live and rerouted around closures.', '<path d="M2 7h12v9H2zM14 10h4l4 4v2h-8z"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/>'],
-    ['Air freight', 'Express and consolidated air cargo on major trade lanes for time-critical shipments.', '<path d="M2 16l20-6-3-2-6 2-5-6-2 1 3 6-5 2-2-2-1 1 2 3z"/>'],
-    ['Ocean freight', 'FCL and LCL container shipping between the main ports, with port-to-door delivery.', '<path d="M3 14h18l-2 5H5z"/><path d="M6 14V9h12v5M10 9V5h4v4"/><path d="M2 21c2 0 2-1 4-1s2 1 4 1 2-1 4-1 2 1 4 1 2-1 4-1"/>'],
-    ['Warehousing', 'Regional hubs for storage, cross-docking and order fulfilment close to your customers.', '<path d="M3 10l9-6 9 6v10H3z"/><path d="M7 20v-6h10v6M7 17h10"/>'],
-    ['Last-mile delivery', 'Planned multi-drop routes with delivery windows and stop-by-stop confirmation.', '<path d="M12 21s-7-7.5-7-12a7 7 0 0114 0c0 4.5-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/>'],
-    ['Customs and compliance', 'Documentation and clearance support so cross-border cargo keeps moving.', '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13l2 2 4-4"/>']
+    ['Full truckload (FTL)', 'A dedicated 53 ft dry van for your freight, dock to dock on the fastest highway route, tracked live the whole way.', TRUCK],
+    ['Less than truckload (LTL)', 'Share trailer space and pay for what you ship. Consolidated at our city hubs and delivered on planned multi-stop runs.', '<path d="M2 7h12v9H2zM14 10h4l4 4v2h-8z"/><path d="M5 10h3v3H5zM9 10h3v3H9z"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/>'],
+    ['Expedited team drivers', 'Two drivers, one truck, no rest stops lost: coast to coast in about four days for time-critical loads.', '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'],
+    ['Temperature controlled', 'Reefer trailers for food, pharma and chemicals, with set-point monitoring from pickup to delivery.', '<path d="M12 2v20M4.5 6.5l15 11M19.5 6.5l-15 11"/>'],
+    ['Weather-aware routing', 'Storms, floods, wildfires, landslides and closures are on our map. Affected trucks are detoured over real alternate roads.', '<path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8z"/><path d="M11 13l-2 4h4l-2 4"/>'],
+    ['Cross-dock and warehousing', 'Hubs in every major US city for storage, cross-docking and final-mile delivery close to your customers.', '<path d="M3 10l9-6 9 6v10H3z"/><path d="M7 20v-6h10v6M7 17h10"/>']
   ];
   var FEATURES = [
-    ['Satellite tracking', 'Every vehicle on high-resolution Esri imagery, with live position, speed and ETA.'],
-    ['Weather rerouting', 'Severe storms and road closures block a route; it is diverted around them automatically.'],
-    ['Optimised stops', 'Drop points are ordered for the shortest route from the starting hub.'],
-    ['Live ETAs', 'Arrival times recalculate as vehicles move, for every remaining stop.'],
-    ['Alerts', 'Vehicles inside hazard areas, late runs and diversions are flagged at once.'],
+    ['Live truck tracking', 'Every truck reports its position on real highways, with speed, progress and ETA for each stop.'],
+    ['Road-network routing', 'Routes follow interstates and state highways, with distances measured on the road, in km and miles.'],
+    ['Automatic detours', 'A closure or severe hazard on the road triggers a detour over alternate roads, with the extra distance shown.'],
+    ['Live ETAs', 'Arrival times recalculate as trucks move, for every remaining stop.'],
+    ['Alerts', 'Trucks inside hazard areas, late runs and detours are flagged at once to dispatch.'],
     ['Roles and access', 'Admins, dispatchers and viewers each see and do only what they should.']
   ];
-  var PLACES = [
-    ['Houston, USA', -95.37, 29.76], ['Los Angeles, USA', -118.24, 34.05], ['New York, USA', -74.0, 40.71], ['Panama City, Panama', -79.52, 8.98],
-    ['Santos, Brazil', -46.33, -23.96], ['Rotterdam, Netherlands', 4.48, 51.92], ['Hamburg, Germany', 9.99, 53.55], ['Lagos, Nigeria', 3.38, 6.52],
-    ['Cape Town, South Africa', 18.42, -33.92], ['Dubai, UAE', 55.27, 25.2], ['Karachi, Pakistan', 67.0, 24.86], ['Lahore, Pakistan', 74.35, 31.55],
-    ['Mumbai, India', 72.88, 19.08], ['Singapore', 103.82, 1.35], ['Shanghai, China', 121.47, 31.23], ['Tokyo, Japan', 139.69, 35.69], ['Sydney, Australia', 151.21, -33.87],
-    ['Baton Rouge, USA', -91.19, 30.45], ['Dallas, USA', -96.8, 32.78], ['New Orleans, USA', -90.07, 29.95]
-  ];
-  var RATES = { ocean: { base: 350, perKgK: 0.045, kmDay: 650, extra: 4, factor: 1.3 }, air: { base: 120, perKgK: 0.95, kmDay: 9000, extra: 1, factor: 1.05 }, road: { base: 90, perKgK: 0.14, kmDay: 650, extra: 1, factor: 1.25 } };
+  var PLACES = [];
+  // FTL/LTL/expedited/reefer: base fee, $ per 1,000 kg-km, road km driven per day (11 h hours-of-service; teams drive ~2x)
+  var RATES = { ftl: { base: 250, perKgK: 0.11, kmDay: 800 }, ltl: { base: 95, perKgK: 0.16, kmDay: 560 },
+    expedited: { base: 450, perKgK: 0.2, kmDay: 1500 }, reefer: { base: 320, perKgK: 0.14, kmDay: 780 } };
+  var ROAD_FACTOR = 1.2; // typical highway distance vs straight line in the US
 
   function render() {
     $('#serviceCards').innerHTML = SERVICES.map(function (s) { return '<article class="svc"><svg viewBox="0 0 24 24" aria-hidden="true">' + s[2] + '</svg><h3>' + s[0] + '</h3><p>' + s[1] + '</p></article>'; }).join('');
     $('#features').innerHTML = FEATURES.map(function (f) { return '<div class="feat"><h3>' + f[0] + '</h3><p>' + f[1] + '</p></div>'; }).join('');
-    var opts = PLACES.map(function (p, i) { return '<option value="' + i + '">' + esc(p[0]) + '</option>'; }).join('');
-    $('#qFrom').innerHTML = opts; $('#qTo').innerHTML = opts; $('#qFrom').value = '10'; $('#qTo').value = '9';
     $('#year').textContent = new Date().getFullYear();
   }
 
@@ -62,6 +58,7 @@
       $$('#stats [data-k]').forEach(function (b) { b.textContent = n[b.dataset.k] == null ? '0' : n[b.dataset.k]; });
       $('#statsNote').textContent = api.mode === 'demo' ? 'Demo network: figures from the sample operations data in this browser.' : 'Live figures from the ' + n.organization + ' operations database.';
       $('#hubList').innerHTML = n.hubs.map(function (h) { return '<li><b>' + esc(h.code) + '</b>' + esc(h.name) + '</li>'; }).join('');
+      setPlaces(n.hubs);
     }).catch(function () { $('#statsNote').textContent = 'Live figures are unavailable right now.'; });
   }
 
@@ -109,16 +106,26 @@
   }
 
   /* estimate */
+  function setPlaces(hubs) {
+    PLACES = hubs.map(function (h) { return [h.name, h.lng, h.lat]; }).sort(function (a, b) { return a[0] < b[0] ? -1 : 1; });
+    var opts = PLACES.map(function (p, i) { return '<option value="' + i + '">' + esc(p[0]) + '</option>'; }).join('');
+    $('#qFrom').innerHTML = opts; $('#qTo').innerHTML = opts;
+    var find = function (re, d) { for (var i = 0; i < PLACES.length; i++) if (re.test(PLACES[i][0])) return i; return d; };
+    $('#qFrom').value = String(find(/Chicago/, 0)); $('#qTo').value = String(find(/Atlanta/, Math.min(1, PLACES.length - 1)));
+    estimate();
+  }
   function estimate() {
-    var a = PLACES[+$('#qFrom').value], b = PLACES[+$('#qTo').value], mode = $('#qMode').value, kg = +$('#qKg').value, out = $('#qOut'), r = RATES[mode];
-    if (a === b) { out.innerHTML = '<div style="grid-column:1/-1">Choose two different places.</div>'; return null; }
-    if (!(kg >= 1 && kg <= 100000)) { out.innerHTML = '<div style="grid-column:1/-1">Enter a weight between 1 and 100,000 kg.</div>'; return null; }
-    var gc = turf.distance(turf.point([a[1], a[2]]), turf.point([b[1], b[2]]), { units: 'kilometers' }), km = gc * r.factor;
-    if (mode === 'road' && gc > 3500) { out.innerHTML = '<div style="grid-column:1/-1">Road freight is not offered on this lane. Choose ocean or air.</div>'; return null; }
-    if (mode === 'ocean' && gc < 300) { out.innerHTML = '<div style="grid-column:1/-1">These places are too close for ocean freight. Choose road.</div>'; return null; }
-    var days = Math.max(1, Math.ceil(km / r.kmDay + r.extra)), price = Math.round(r.base + kg * r.perKgK * km / 1000);
-    out.innerHTML = '<div><b>' + Math.round(km).toLocaleString() + ' km</b><span>Est. distance</span></div><div><b>' + days + (days === 1 ? ' day' : ' days') + '</b><span>Transit time</span></div><div><b>US$' + price.toLocaleString() + '</b><span>Indicative price</span></div>';
-    return { from: a[0], to: b[0], mode: mode, weight_kg: kg, distance_km: Math.round(km), transit_days: days, indicative_usd: price };
+    var out = $('#qOut');
+    if (PLACES.length < 2) { out.innerHTML = '<div style="grid-column:1/-1">Loading our hub network\u2026</div>'; return null; }
+    var a = PLACES[+$('#qFrom').value], b = PLACES[+$('#qTo').value], mode = $('#qMode').value, kg = +$('#qKg').value, r = RATES[mode];
+    if (a === b) { out.innerHTML = '<div style="grid-column:1/-1">Choose two different hubs.</div>'; return null; }
+    if (!(kg >= 1 && kg <= 20000)) { out.innerHTML = '<div style="grid-column:1/-1">Enter a weight between 1 and 20,000 kg (one truckload).</div>'; return null; }
+    var island = function (p) { return p[2] < 23 || p[2] > 54; };
+    if (island(a) !== island(b) || (island(a) && island(b) && Math.abs(a[2] - b[2]) > 10)) { out.innerHTML = '<div style="grid-column:1/-1">There is no road between these hubs. Choose two hubs on the same road network.</div>'; return null; }
+    var km = turf.distance(turf.point([a[1], a[2]]), turf.point([b[1], b[2]]), { units: 'kilometers' }) * ROAD_FACTOR;
+    var days = Math.max(1, Math.ceil(km / r.kmDay)), price = Math.round(r.base + kg * r.perKgK * km / 1000);
+    out.innerHTML = '<div><b>' + Math.round(km).toLocaleString() + ' km</b><span>' + Math.round(km * 0.621371).toLocaleString() + ' mi by road</span></div><div><b>' + days + (days === 1 ? ' day' : ' days') + '</b><span>Transit time</span></div><div><b>US$' + price.toLocaleString() + '</b><span>Indicative price</span></div>';
+    return { from: a[0], to: b[0], service: mode, weight_kg: kg, road_km: Math.round(km), transit_days: days, indicative_usd: price };
   }
 
   function sendInquiry(kind, fields, msgEl, btn, extra) {
@@ -156,13 +163,13 @@
 
   document.addEventListener('DOMContentLoaded', function () {
     render(); header(); bind(); estimate();
-    try { TF.Globe(document.getElementById('globe')); } catch (e) { /* globe is decorative */ }
-    TF.pickApi().then(function (a) {
+        TF.pickApi().then(function (a) {
       api = a;
       $('#modeNote').textContent = api.mode === 'demo' ? 'Demo mode: sample data stored in your browser' : 'Connected to the live database';
       if (api.mode !== 'demo') { var d = $('#apiDocs'); d.href = (api.base || location.origin) + '/docs'; d.hidden = false; }
       else api.startTracking(function () {}); // keep the demo fleet moving so tracking shows live progress
       loadNetwork();
+      TF.LiveFleet(api, { onTrack: function (code) { $('#trackCode').value = code; location.hash = 'track'; track(code); } });
       var m = /^#track=([A-Za-z0-9-]+)$/.exec(location.hash); if (m) { $('#trackCode').value = m[1]; track(m[1]); }
     });
   });

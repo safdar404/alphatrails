@@ -12,6 +12,7 @@
   TF.fmtKm = fmtKm;
   function debounce(fn, ms) { var t; return function () { var a = arguments, s = this; clearTimeout(t); t = setTimeout(function () { fn.apply(s, a); }, ms); }; }
 
+  var FEED = TF.Activity(80);
   var api, S = { session: null, view: 'dashboard', warehouses: [], drops: [], vehicles: [], hazards: [], closures: [], plans: [], stats: null,
     focusPlan: null, preview: null, layers: {}, tick: {}, lastStats: 0 };
 
@@ -167,6 +168,7 @@
       if (p) { p.progress_km = t.progress_km; if (t.status && p.status !== t.status) { p.status = t.status; statusChanged = true; if (t.status === 'completed' && (S.focusPlan === p.id || S.plans.length <= 12)) ui.toast(p.code + ' completed all deliveries'); } }
     });
     M.renderVehicles(S.vehicles, vehicleLabel, onMapClick);
+    liveFeed(msg.at);
     var now = Date.now();
     if (statusChanged || now - S.lastStats > 6000) {
       S.lastStats = now;
@@ -186,6 +188,35 @@
     });
   }
   function progressText(t) { return Math.round(t.pct) + '% \u00b7 ' + (t.next_stop ? 'next ' + t.next_stop + (t.etas[0] ? ' at ' + fmtTime(t.etas[0].eta) : '') : 'arriving'); }
+
+  /* live activity: departures, deliveries, delays and finished runs, from each tracking update */
+  function liveFeed(at) {
+    var items = S.vehicles.map(function (v) {
+      var p = S.plans.filter(function (x) { return x.vehicle_id === v.id && x.status === 'active'; })[0], t = p && S.tick[p.id];
+      if (!p || !t) return { truck: v.code, name: v.name, status: v.status, pct: 0 };
+      var wh = byId(S.warehouses, p.warehouse_id), nd = t.etas && t.etas[0] && byId(S.drops, t.etas[0].stop_id);
+      return { truck: v.code, name: v.name, plan: p.code, route: p.name, origin: wh ? wh.name : '', status: v.status, pct: t.pct || 0, next: nd ? nd.name : t.next_stop };
+    });
+    var fresh = FEED.update(items, at);
+    var list = $('#dashFeed'); if (list) list.innerHTML = TF.Activity.html(FEED.events(), 25);
+    var moving = items.filter(function (i) { return i.plan; }), late = moving.filter(function (i) { return i.status === 'delayed'; });
+    var lc = $('#liveCount'); if (lc) lc.textContent = moving.length + ' moving · ' + late.length + ' delayed';
+    var tk = $('#liveTicker');
+    if (tk && FEED.events().length) {
+      var e = fresh.length ? fresh[0] : FEED.events()[0];
+      tk.hidden = false;
+      tk.innerHTML = '<span class="live-dot"></span><b>LIVE</b><span class="lt-count">' + moving.length + ' trucks on the road</span><span class="lt-sep"></span><span class="lt-ev"><b>' + esc(e.truck) + '</b> ' + esc(e.text) + '</span>';
+      tk.dataset.truck = e.truck;
+    }
+  }
+  function focusTruck(code) {
+    var v = S.vehicles.filter(function (x) { return x.code === code; })[0]; if (!v) return;
+    var p = S.plans.filter(function (x) { return x.vehicle_id === v.id && x.status === 'active'; })[0];
+    if (p) focusPlan(p.id); else if (v.lat != null) M.flyTo(v.lat, v.lng, 10);
+  }
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest('#dashFeed li[data-truck], #liveTicker'); if (el && el.dataset.truck) focusTruck(el.dataset.truck);
+  });
 
   function onMapClick(kind, obj) {
     if (kind === 'vehicle') {
@@ -245,13 +276,18 @@
         '<div class="progress" data-progress="' + t.plan_id + '"><i style="width:' + Math.min(100, t.pct) + '%"></i></div><p data-plabel="' + t.plan_id + '">' + esc(progressText(t)) + '</p></div>';
     }).join('') || '<div class="empty">No routes on the road right now.</div>';
     var alerts = (s.alerts || []).slice(0, 12).map(function (a) { return '<div class="alert ' + esc(a.level) + '">' + esc(a.text) + '</div>'; }).join('') || '<div class="empty">No alerts.</div>';
-    $('#panel').innerHTML = '<h2>Operations</h2><p class="sub">' + esc(S.session.organization) + ' \u00b7 ' + (s.plans_active || 0) + ' routes on the road</p>' +
-      '<div class="kpis">' + kpi(s.vehicles, 'Vehicles') + kpi(s.plans_active, 'Active routes') + kpi(s.warehouses, 'Warehouses') + kpi(s.drop_points, 'Drop points') +
+    $('#panel').innerHTML = '<h2>Road operations</h2><p class="sub">' + esc(S.session.organization) + ' \u00b7 ' + (s.plans_active || 0) + ' trucks on US roads</p>' +
+      '<div class="kpis">' + kpi(s.plans_active, 'Trucks on the road') + kpi(roadMiles(), 'Road miles in progress') + kpi(s.warehouses, 'City hubs') + kpi(s.drop_points, 'Drop points') +
       kpi(s.hazards, 'Weather and hazard areas', s.hazards) + kpi(s.closures, 'Road closures', s.closures) + '</div>' +
+      '<div class="section live"><span class="live-dot"></span>Live activity <span class="sec-note" id="liveCount"></span></div><ul class="feed" id="dashFeed">' + TF.Activity.html(FEED.events(), 25) + '</ul>' +
       '<div class="section">Fleet status</div><div class="bars">' + bars + '</div>' +
       '<div class="section">On the road <a href="#plans">All plans</a></div><div class="list">' + act + '</div>' +
       '<div class="section">Alerts</div><div class="alerts">' + alerts + '</div>';
     $$('[data-plan]', $('#panel')).forEach(function (el) { el.style.cursor = 'pointer'; el.onclick = function () { focusPlan(+el.dataset.plan); }; });
+  }
+  function roadMiles() {
+    var km = S.plans.filter(function (p) { return p.status === 'active'; }).reduce(function (a, p) { return a + (((p.route || {}).metrics || {}).final_km || 0); }, 0);
+    return Math.round(km * 0.621371).toLocaleString();
   }
   function kpi(n, label, warn) { return '<div class="kpi' + (warn ? ' alert' : '') + '"><b>' + (n == null ? '\u2013' : n) + '</b><span>' + esc(label) + '</span></div>'; }
 

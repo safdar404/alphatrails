@@ -59,6 +59,7 @@
   RemoteApi.prototype.updateUser = function (id, d) { return this._req('PATCH', '/users/' + id, d); };
   RemoteApi.prototype.deleteUser = function (id) { return this._req('DELETE', '/users/' + id); };
   RemoteApi.prototype.network = function () { return this._req('GET', '/public/network'); };
+  RemoteApi.prototype.live = function (routes) { return this._req('GET', '/public/live' + (routes ? '?routes=true' : '')); };
   RemoteApi.prototype.track = function (code) { return this._req('GET', '/public/track/' + encodeURIComponent(code.trim())); };
   RemoteApi.prototype.createInquiry = function (d) { return this._req('POST', '/public/inquiries', d); };
   RemoteApi.prototype.inquiries = function () { return this._req('GET', '/inquiries'); };
@@ -344,6 +345,26 @@
     return Promise.resolve({ organization: db.org, warehouses: db.warehouses.length, drop_points: db['drop-points'].length, vehicles: db.vehicles.length,
       active_routes: db.plans.filter(function (p) { return p.status === 'active'; }).length, completed_routes: db.plans.filter(function (p) { return p.status === 'completed'; }).length,
       hubs: db.warehouses.map(function (h) { return { code: h.code, name: h.name, lat: h.lat, lng: h.lng }; }) });
+  };
+  LocalApi.prototype.live = function (routes) {
+    var self = this, db = this.db, out = { at: new Date().toISOString(), organization: db.org, trucks: [], routes: routes ? [] : undefined,
+      hazards: db.hazards.filter(function (h) { return h.active; }).map(function (h) { return { name: h.name, kind: h.kind, severity: h.severity, detail: h.detail, coords: h.geometry.coordinates[0] }; }),
+      closures: db.closures.filter(function (c) { return c.active; }).map(function (c) { return { name: c.name, reason: c.reason, lat: c.lat, lng: c.lng, radius_km: c.radius_km }; }),
+      hubs: db.warehouses.map(function (w) { return { code: w.code, name: w.name, lat: w.lat, lng: w.lng }; }) };
+    db.vehicles.forEach(function (v) {
+      if (v.lat == null) return;
+      var t = { code: v.code, name: v.name, type: v.type, status: v.status, lat: v.lat, lng: v.lng, heading: v.heading || 0, speed_kmh: v.speed_kmh || 0 };
+      var p = db.plans.filter(function (x) { return x.vehicle_id === v.id && x.status === 'active'; })[0];
+      if (p) {
+        var e = self._eta(p), wh = self._find('warehouses', p.warehouse_id), nextId = e.etas[0] && e.etas[0].stop_id, nd = nextId && self._find('drop-points', nextId);
+        t.plan = p.code; t.route = p.name; t.origin = wh ? wh.name : ''; t.next_stop = nd ? nd.name : null; t.eta = e.etas[0] ? e.etas[0].eta : null;
+        t.pct = e.pct; t.delivered = e.completed.length; t.stops = (p.stop_ids || []).length; t.road_km = (p.route.metrics || {}).final_km;
+        t.detour = (p.route.diversions || []).map(function (d) { return d.around; });
+        if (routes && p.route.final) out.routes.push({ plan: p.code, coords: p.route.final });
+      }
+      out.trucks.push(t);
+    });
+    return Promise.resolve(out);
   };
   LocalApi.prototype.track = function (code) {
     var self = this, c = String(code || '').trim().toUpperCase();

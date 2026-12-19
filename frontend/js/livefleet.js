@@ -1,0 +1,134 @@
+/* TerraFleet website: live road-fleet map (hero), activity feed and truck table.
+   Polls /api/public/live (or the demo data) and animates trucks smoothly between updates. */
+(function () {
+  'use strict';
+  var TF = (window.TF = window.TF || {});
+  var ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
+  var POLL_MS = 5000, ROUTES_MS = 60000;
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function $(s) { return document.querySelector(s); }
+  function mi(km) { return Math.round((+km || 0) * 0.621371).toLocaleString(); }
+  function color(st) { return st === 'delayed' ? '#ffc83d' : st === 'en_route' ? '#3ddc84' : st === 'maintenance' ? '#ff4d4d' : '#9aa4ad'; }
+  function icon(t) {
+    var c = color(t.status), moving = !!t.plan;
+    return L.divIcon({ className: 'lf-truck' + (moving ? '' : ' idle'), iconSize: [22, 22], iconAnchor: [11, 11],
+      html: '<span style="--c:' + c + ';transform:rotate(' + (t.heading || 0) + 'deg)">' + (moving ? '<svg viewBox="0 0 20 20"><path d="M10 2l6 15-6-3.5L4 17z"/></svg>' : '') + '</span>' });
+  }
+  function fmtEta(iso) { try { return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } }
+
+  TF.LiveFleet = function (api, opts) {
+    opts = opts || {};
+    var el = document.getElementById('heroMap'); if (!el || !window.L) return;
+    var map = L.map(el, { zoomControl: true, attributionControl: true, scrollWheelZoom: false, minZoom: 3, maxZoom: 14, zoomSnap: 0.25, worldCopyJump: false })
+      .fitBounds([[24.4, -125], [49.4, -66.9]], { padding: [6, 6] });
+    map.zoomControl.setPosition('bottomright');
+    L.tileLayer(ESRI + 'Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 16, maxZoom: 14, attribution: '&copy; Esri, HERE, Garmin' }).addTo(map);
+    L.tileLayer(ESRI + 'Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { maxZoom: 14, opacity: 0.45, className: 'lf-roads' }).addTo(map);
+    L.tileLayer(ESRI + 'Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 16, maxZoom: 14, opacity: 0.8 }).addTo(map);
+    var gRoutes = L.layerGroup().addTo(map), gHaz = L.layerGroup().addTo(map), gHubs = L.layerGroup().addTo(map), gTrucks = L.layerGroup().addTo(map);
+    var markers = {}, feed = TF.Activity(60), last = null, filter = '', anim = null, lastRoutes = 0, hubsDrawn = false;
+
+    function popup(t) {
+      if (!t.plan) return '<div class="lf-pop"><b>' + esc(t.code) + '</b> ' + esc(t.name) + '<br><span>At base, waiting for the next run</span></div>';
+      return '<div class="lf-pop"><b>' + esc(t.code) + '</b> ' + esc(t.name) + '<br><span>' + esc(t.route) + '</span>' +
+        '<div class="lf-bar"><i style="width:' + Math.min(100, t.pct) + '%"></i></div>' +
+        '<span>From ' + esc(t.origin) + (t.next_stop ? ' \u00b7 next ' + esc(t.next_stop) + (t.eta ? ' at ' + fmtEta(t.eta) : '') : '') + '</span><br>' +
+        '<span>' + Math.round(t.pct) + '% of ' + mi(t.road_km) + ' mi by road \u00b7 ' + Math.round((t.speed_kmh || 0) * 0.621371) + ' mph</span>' +
+        (t.detour && t.detour.length ? '<br><span class="lf-det">Detour around ' + esc(t.detour.join(', ')) + '</span>' : '') +
+        '<br><button type="button" class="lf-track" data-code="' + esc(t.plan) + '">Track ' + esc(t.plan) + '</button></div>';
+    }
+    map.on('popupopen', function (e) { var b = e.popup.getElement().querySelector('.lf-track'); if (b && opts.onTrack) b.onclick = function () { opts.onTrack(b.dataset.code); }; });
+
+    function drawStatic(d) {
+      gHaz.clearLayers();
+      (d.hazards || []).forEach(function (h) {
+        var c = h.severity === 'high' ? '#ff4d4d' : '#ffc83d';
+        L.polygon(h.coords.map(function (p) { return [p[1], p[0]]; }), { color: c, weight: 1.5, dashArray: '4 4', fillColor: c, fillOpacity: 0.12 })
+          .bindTooltip(esc(h.name) + (h.detail ? ' \u2014 ' + esc(h.detail) : ''), { sticky: true, className: 'lf-tip' }).addTo(gHaz);
+      });
+      (d.closures || []).forEach(function (c) {
+        L.circle([c.lat, c.lng], { radius: c.radius_km * 1000, color: '#ff4d4d', weight: 2, fillOpacity: 0.2 }).addTo(gHaz);
+        L.circleMarker([c.lat, c.lng], { radius: 4, color: '#fff', weight: 1.5, fillColor: '#ff4d4d', fillOpacity: 1 })
+          .bindTooltip('\u26a0 ' + esc(c.name) + (c.reason ? ' \u2014 ' + esc(c.reason) : ''), { sticky: true, className: 'lf-tip' }).addTo(gHaz);
+      });
+      if (!hubsDrawn && d.hubs) {
+        hubsDrawn = true;
+        d.hubs.forEach(function (h) { L.circleMarker([h.lat, h.lng], { radius: 3.5, color: '#F26B1D', weight: 2, fillColor: '#0B2545', fillOpacity: 1 }).bindTooltip(esc(h.name), { className: 'lf-tip' }).addTo(gHubs); });
+      }
+      if (d.routes) {
+        gRoutes.clearLayers();
+        d.routes.forEach(function (r) { L.polyline(r.coords.map(function (p) { return [p[1], p[0]]; }), { color: '#29d3f5', weight: 1.6, opacity: 0.45, interactive: false }).addTo(gRoutes); });
+      }
+    }
+
+    function animate(targets) {
+      cancelAnimationFrame(anim);
+      var t0 = performance.now(), from = {};
+      Object.keys(targets).forEach(function (k) { var ll = markers[k].getLatLng(); from[k] = [ll.lat, ll.lng]; });
+      (function step(now) {
+        var f = Math.min(1, (now - t0) / (POLL_MS * 0.95));
+        Object.keys(targets).forEach(function (k) {
+          var a = from[k], b = targets[k];
+          if (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) > 1.5) { markers[k].setLatLng(b); return; } // a new run: jump, do not glide across the map
+          markers[k].setLatLng([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
+        });
+        if (f < 1) anim = requestAnimationFrame(step);
+      })(t0);
+    }
+
+    function render(d) {
+      last = d;
+      var targets = {};
+      d.trucks.forEach(function (t) {
+        var m = markers[t.code];
+        if (!m) { m = markers[t.code] = L.marker([t.lat, t.lng], { icon: icon(t), keyboard: false, title: t.code + ' ' + t.name }).addTo(gTrucks).bindPopup(''); m._sig = ''; }
+        var sig = t.status + '|' + Math.round(t.heading / 10) + '|' + (t.plan ? 1 : 0);
+        if (sig !== m._sig) { m.setIcon(icon(t)); m._sig = sig; }
+        m.setPopupContent(popup(t));
+        targets[t.code] = [t.lat, t.lng];
+      });
+      animate(targets);
+      var moving = d.trucks.filter(function (t) { return t.plan; }), late = moving.filter(function (t) { return t.status === 'delayed'; }),
+        det = moving.filter(function (t) { return t.detour && t.detour.length; }), roadKm = moving.reduce(function (s, t) { return s + (+t.road_km || 0); }, 0);
+      $('#liveSummary').textContent = moving.length + ' trucks on the road \u00b7 ' + late.length + ' delayed \u00b7 ' + det.length + ' on detours';
+      var rk = document.querySelector('#stats [data-k="road_km"]'); if (rk) rk.textContent = mi(roadKm);
+      var k = $('#liveKpis');
+      if (k) k.innerHTML = '<div><b>' + moving.length + '</b><span>On the road</span></div><div><b>' + late.length + '</b><span>Delayed</span></div><div><b>' + det.length + '</b><span>On detours</span></div><div><b>' + mi(roadKm) + '</b><span>Road miles in progress</span></div>';
+      feed.update(d.trucks.map(function (t) { return { truck: t.code, name: t.name, plan: t.plan, route: t.route, origin: t.origin, status: t.status, pct: t.pct || 0, next: t.next_stop }; }), d.at);
+      var f = $('#liveFeed'); if (f) f.innerHTML = TF.Activity.html(feed.events(), 40);
+      var u = $('#feedUpdated'); if (u) u.textContent = 'Updated ' + new Date(d.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      table();
+    }
+
+    function table() {
+      var body = $('#truckRows'); if (!body || !last) return;
+      var q = filter.toLowerCase();
+      var rows = last.trucks.filter(function (t) { return t.plan; })
+        .filter(function (t) { return !q || [t.code, t.name, t.route, t.origin, t.next_stop].join(' ').toLowerCase().indexOf(q) >= 0; })
+        .sort(function (a, b) { return (a.status === 'delayed' ? 0 : 1) - (b.status === 'delayed' ? 0 : 1) || b.pct - a.pct; });
+      body.innerHTML = rows.map(function (t) {
+        return '<tr data-truck="' + esc(t.code) + '"><td><b>' + esc(t.code) + '</b><small>' + esc(t.name) + '</small></td><td>' + esc(t.route) + '<small>from ' + esc(t.origin) + ' \u00b7 ' + mi(t.road_km) + ' mi</small></td>' +
+          '<td>' + esc(t.next_stop || 'Arriving') + (t.eta ? '<small>ETA ' + fmtEta(t.eta) + '</small>' : '') + '</td>' +
+          '<td><div class="tbar"><i style="width:' + Math.min(100, t.pct) + '%"></i></div><small>' + Math.round(t.pct) + '%</small></td>' +
+          '<td><span class="tst ' + esc(t.status) + '">' + (t.status === 'delayed' ? 'Delayed' : t.detour && t.detour.length ? 'Detour' : 'On schedule') + '</span></td></tr>';
+      }).join('') || '<tr><td colspan="5" class="muted">No trucks match.</td></tr>';
+    }
+    function focusTruck(code) {
+      var m = markers[code]; if (!m) return;
+      document.getElementById('top').scrollIntoView({ behavior: 'smooth' });
+      map.flyTo(m.getLatLng(), 8, { duration: 0.8 }); setTimeout(function () { m.openPopup(); }, 850);
+    }
+    document.addEventListener('click', function (e) {
+      var row = e.target.closest('#truckRows tr[data-truck], #liveFeed li[data-truck]'); if (row) focusTruck(row.dataset.truck);
+    });
+    var fi = $('#truckFilter'); if (fi) fi.oninput = function () { filter = fi.value; table(); };
+
+    function poll() {
+      var want = Date.now() - lastRoutes > ROUTES_MS;
+      api.live(want).then(function (d) { if (want) lastRoutes = Date.now(); drawStatic(d); render(d); })
+        .catch(function () { $('#liveSummary').textContent = 'Live fleet is unavailable right now. Retrying\u2026'; });
+    }
+    poll(); setInterval(function () { if (!document.hidden) poll(); }, POLL_MS);
+    setTimeout(function () { map.invalidateSize(); }, 200);
+  };
+})();
