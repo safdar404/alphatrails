@@ -16,16 +16,24 @@ class Settings:
         elif url.startswith("postgresql://"):
             url = "postgresql+psycopg://" + url[len("postgresql://"):]
         self.database_url = url
-        # Set SECRET_KEY in production. A random key is generated otherwise,
-        # which logs everyone out on restart.
-        # Without SECRET_KEY, a key is derived from the (private) database address so that every
-        # server instance signs tokens the same way; with SQLite a random key is used.
-        self.secret_key = os.getenv("SECRET_KEY") or (
+        production = bool(os.getenv("VERCEL") or os.getenv("RENDER") or
+                          os.getenv("ENVIRONMENT", "").lower() == "production")
+        configured_secret = os.getenv("SECRET_KEY")
+        if production and not configured_secret:
+            raise RuntimeError("SECRET_KEY must be configured in production.")
+        # Keep a stable key across instances. Production must provide its own secret;
+        # development can use a local fallback for convenience.
+        self.secret_key = configured_secret or (
             hashlib.sha256(("terrafleet-jwt:" + self.database_url).encode()).hexdigest()
             if not self.database_url.startswith("sqlite") else secrets.token_urlsafe(48))
         self.token_minutes = int(os.getenv("TOKEN_MINUTES", "480"))
-        self.cors_origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "*").split(",") if o.strip()]
-        self.seed_demo = os.getenv("SEED_DEMO", "true").lower() == "true"
+        configured_origins = os.getenv("CORS_ORIGINS")
+        if production and not configured_origins:
+            raise RuntimeError("CORS_ORIGINS must be explicitly configured in production.")
+        self.cors_origins = [o.strip() for o in (configured_origins or "*").split(",") if o.strip()]
+        if production and "*" in self.cors_origins:
+            raise RuntimeError("Wildcard CORS is not allowed in production; list trusted origins.")
+        self.seed_demo = os.getenv("SEED_DEMO", "false" if production else "true").lower() == "true"
         # Road-following routes. Defaults to the public OSRM demo server; set OSRM_URL="" to switch off,
         # or point it at your own OSRM server for production traffic.
         self.osrm_url = os.getenv("OSRM_URL", "https://router.project-osrm.org").rstrip("/")
