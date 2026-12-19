@@ -124,7 +124,7 @@
       L.tileLayer(ESRI + 'Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: 'Roads &copy; Esri, HERE' }).addTo(trMap);
       L.tileLayer(ESRI + 'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19 }).addTo(trMap);
       trLayers = L.layerGroup().addTo(trMap);
-      trMap.on('dragstart', function () { setFollow(false); });
+      trMap.on('dragstart', function () { if (!trPanning) setFollow(false); });
       $('#trFollow').onclick = function () { setFollow(!trFollow); if (trFollow && trMarker) trMap.flyTo(trMarker.getLatLng(), Math.max(trMap.getZoom(), 17), { duration: 0.8 }); };
       $('#trWhole').onclick = function () { setFollow(false); var b = trLayers._routeBounds; if (b) trMap.flyToBounds(b, { padding: [30, 30], duration: 0.8 }); };
     }
@@ -168,13 +168,22 @@
     }
     setTimeout(function () { trMap.invalidateSize(); }, 60);
   }
+  var trPanning = false;
   function glide(marker, to) {
     cancelAnimationFrame(trAnim);
     var from = marker.getLatLng(), t0 = performance.now(), dur = 4800;
+    // keep the jump between updates inside the view: zoom out a little if the truck covers too much ground
+    if (trFollow) {
+      var moved = trMap.distance(from, to), size = trMap.getSize(), viewM = trMap.distance(trMap.containerPointToLatLng([0, size.y / 2]), trMap.containerPointToLatLng([size.x, size.y / 2]));
+      if (moved > viewM * 0.3 && trMap.getZoom() > 13) trMap.setZoom(Math.max(13, trMap.getZoom() - Math.ceil(Math.log2(moved / (viewM * 0.3)))), { animate: true });
+    }
     (function step(now) {
-      var f = Math.min(1, (now - t0) / dur), p = [from.lat + (to[0] - from.lat) * f, from.lng + (to[1] - from.lng) * f];
+      var f = Math.min(1, (now - t0) / dur), p = L.latLng(from.lat + (to[0] - from.lat) * f, from.lng + (to[1] - from.lng) * f);
       marker.setLatLng(p);
-      if (trFollow) trMap.panTo(p, { animate: false });
+      if (trFollow && !trPanning) {
+        var inner = trMap.getBounds().pad(-0.3);
+        if (!inner.contains(p)) { trPanning = true; trMap.panTo(p, { animate: true, duration: 0.6 }); trMap.once('moveend', function () { trPanning = false; }); }
+      }
       if (f < 1) trAnim = requestAnimationFrame(step);
     })(t0);
   }

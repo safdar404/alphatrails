@@ -31,7 +31,7 @@ class Settings:
         self.osrm_url = os.getenv("OSRM_URL", "https://router.project-osrm.org").rstrip("/")
         self.avg_speed_kmh = float(os.getenv("AVG_SPEED_KMH", "65"))
         self.tracking_interval_s = float(os.getenv("TRACKING_INTERVAL_S", "2"))
-        self.sim_speedup = float(os.getenv("SIM_SPEEDUP", "120"))  # simulated seconds per real second
+        self.sim_speedup = float(os.getenv("SIM_SPEEDUP", "20"))  # simulated seconds per real second (20x keeps street-level tracking smooth)
         self.serverless = bool(os.getenv("VERCEL"))
         self.serve_frontend = os.getenv("SERVE_FRONTEND", "false" if self.serverless else "true").lower() == "true"
         # background: a task moves vehicles and pushes WebSocket updates (normal servers)

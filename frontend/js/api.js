@@ -419,7 +419,7 @@
     function group(fn) { var o = {}; last.forEach(function (a) { var k = fn(a); o[k] = (o[k] || 0) + 1; }); return o; }
     return Promise.resolve({ server_time: new Date().toISOString(), instance_uptime_s: Math.round(performance.now() / 1000), python: '\u2013', host: 'Browser (demo mode)',
       database: { engine: 'localStorage', host: 'this browser', name: KEY, ping_ms: 0, tables: Object.keys(TABLE_MAP).sort() }, counts: counts,
-      settings: { tracking_mode: 'browser simulation', demo_loop: true, seed_demo: true, cors_origins: ['n/a'], osrm_routing: false, avg_speed_kmh: 65, sim_speedup: 120, token_minutes: 0 },
+      settings: { tracking_mode: 'browser simulation', demo_loop: true, seed_demo: true, cors_origins: ['n/a'], osrm_routing: false, avg_speed_kmh: 65, sim_speedup: 20, token_minutes: 0 },
       activity_24h: { changes: last.length, errors: last.filter(function (a) { return a.status >= 400; }).length,
         by_user: group(function (a) { return a.user || 'public'; }), by_area: group(function (a) { return a.path.split('/')[2] || a.path; }) } });
   };
@@ -454,7 +454,7 @@
         function (err) { log(err.status || 400); throw err; });
     };
   });
-  // Simulated tracking: each tick moves vehicles along their active plan (120x real speed).
+  // Simulated tracking: each tick moves vehicles along their active plan (20x real speed).
   LocalApi.prototype.startTracking = function (cb) {
     var self = this; this.stopTracking();
     function tick() {
@@ -465,7 +465,7 @@
         var at = TF.geo.pointAtKm(r.final, p.progress_km), pt = turf.point(at.pos);
         var inHaz = db.hazards.some(function (h) { return h.active && turf.booleanPointInPolygon(pt, turf.polygon(h.geometry.coordinates)); });
         var speed = 65 * (inHaz ? 0.55 : 0.9 + Math.random() * 0.2);
-        p.progress_km += speed * 2 * 120 / 3600;
+        p.progress_km += speed * 2 * 20 / 3600;
         if (p.progress_km >= r.metrics.final_km) { p.progress_km = r.metrics.final_km; p.status = 'completed'; r.completed_at = Date.now(); v.status = 'idle'; v.speed_kmh = 0; }
         else { v.status = inHaz || r.metrics.extra_min > 30 ? 'delayed' : 'en_route'; v.speed_kmh = +speed.toFixed(1); }
         at = TF.geo.pointAtKm(r.final, p.progress_km); v.lng = at.pos[0]; v.lat = at.pos[1]; v.heading = +at.heading.toFixed(1);

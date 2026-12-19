@@ -1479,7 +1479,7 @@ window.TF = window.TF || {}; window.TF.SEED = {
     {
       "name": "Severe Storm",
       "kind": "storm",
-      "severity": "high",
+      "severity": "medium",
       "movement": "NE 45 km/h",
       "detail": "Wind 70-100 km/h, hail",
       "coords": [
