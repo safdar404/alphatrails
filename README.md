@@ -8,7 +8,7 @@ Logistics GIS platform for dispatchers: warehouses, drop points, fleet tracking,
 
 **Live site:** https://safdar404.github.io/alphatrails/ is the public website: header, spinning globe with freight lanes, shipment tracking, instant estimate, contact form and footer. **Sign in** opens the dispatch console (`app.html`). Without a backend it runs in demo mode in the browser.
 
-**Connect the live database with no card (Vercel + Neon).** Create a free PostgreSQL database on [Neon](https://neon.tech) and copy its connection string. Import this repository on [Vercel](https://vercel.com/new) (framework preset: Other, no build command) and add the environment variables `DATABASE_URL` (the Neon string), `SECRET_KEY` (a long random string) and `CORS_ORIGINS` (`https://safdar404.github.io`). Vercel runs the API from `api/index.py` as a serverless function and also serves the website. On Vercel, vehicle positions catch up on each request and the console refreshes every 4 seconds instead of using WebSockets. Then set `apiBase` in `frontend/js/config.js` to your Vercel address.
+**Connect the live database with no card (Vercel + Neon).** Create a free PostgreSQL database on [Neon](https://neon.tech) and copy its connection string. Import this repository on [Vercel](https://vercel.com/new) (framework preset: Other, no build command) and add the environment variables `DATABASE_URL` (the Neon string), `SECRET_KEY` (a unique random secret of at least 32 characters) and `CORS_ORIGINS` (`https://safdar404.github.io`). Production startup now fails closed if `SECRET_KEY` or an explicit, non-wildcard `CORS_ORIGINS` is missing. Vercel runs the API from `api/index.py` as a serverless function and also serves the website. On Vercel, vehicle positions catch up on each request and the console refreshes every 4 seconds instead of using WebSockets. Then set `apiBase` in `frontend/js/config.js` to your Vercel address.
 
 **Connect the live database (Render, needs a card on file).** Click **Deploy to Render** above and sign in to Render. The blueprint (`render.yaml`) creates the API and a PostgreSQL database, generates `SECRET_KEY`, allows requests from the GitHub Pages site, and loads the demo data on first start. When it is live, put its address in `frontend/js/config.js` (`apiBase: 'https://terrafleet-api.onrender.com'`) and push. The website and console then read and write the shared database: tracking, quote and contact requests, plans, users. The free Render service sleeps after 15 minutes without traffic, so the first request after a pause takes about a minute; the free database expires after 30 days unless upgraded.
 
@@ -38,7 +38,7 @@ Open http://your-server:8000. Put it behind HTTPS (nginx, Caddy or a cloud load 
 | Dispatcher | dispatch@terrafleet.io | Dispatch@123 |
 | Viewer | viewer@terrafleet.io | Viewer@123 |
 
-Change or delete these accounts before going live, or set `SEED_DEMO=false` and create your own admin.
+These are development/demo credentials only. Never publish or reuse them in production. Production defaults to `SEED_DEMO=false`; keep it disabled and create your own admin account through a controlled setup process. If demo seeding is intentionally enabled for a temporary test environment, disable it and rotate all demo passwords before exposing that environment.
 
 ## What it does
 
