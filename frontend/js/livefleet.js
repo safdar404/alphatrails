@@ -71,8 +71,9 @@
     /* Small spinning globe in the top-right corner: US road lanes with moving trucks, plus the live fleet. Drag to spin it. */
     var globe = null, gBox = document.createElement('div');
     gBox.className = 'lf-globe'; gBox.title = 'TerraFleet trucks across the US — drag to spin';
-    gBox.innerHTML = '<canvas aria-label="Spinning globe with TerraFleet trucks moving across the US" role="img"></canvas><span>US road network</span>';
-    card.appendChild(gBox);
+    gBox.innerHTML = '<div class="lf-gtxt"><b>Coast to coast, live</b><span>Every TerraFleet truck on US roads right now. Drag the globe to spin it.</span></div>' +
+      '<canvas aria-label="Spinning globe with TerraFleet trucks moving across the US" role="img"></canvas>';
+    card.parentNode.insertBefore(gBox, card);
     L.DomEvent.disableClickPropagation(gBox); L.DomEvent.disableScrollPropagation(gBox);
     if (TF.Globe) globe = TF.Globe(gBox.querySelector('canvas'), { mode: 'trucks', minSize: 60 });
     if (!globe) gBox.remove();
