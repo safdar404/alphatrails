@@ -5,6 +5,7 @@ _db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 os.environ["DATABASE_URL"] = f"sqlite:///{_db.name}"
 os.environ["SECRET_KEY"] = "test-secret-key-for-terrafleet-tests-0123456789"
 os.environ["TRACKING_INTERVAL_S"] = "0"  # drive ticks manually in tests
+os.environ["TRACKING_MODE"] = "off"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -159,3 +160,33 @@ def test_public_site(client):
     assert client.patch(f"/api/inquiries/{items[0]['id']}", json={"status": "contacted"}, headers=h).json()["status"] == "contacted"
     v = token(client, "viewer@terrafleet.io", "Viewer@123")
     assert client.get("/api/inquiries", headers=v).status_code == 403
+
+
+def test_on_request_tracking_and_demo_loop(client, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app import tracking
+    from app.config import settings
+    from app.db import SessionLocal
+    from app.models import Plan
+    monkeypatch.setattr(settings, "tracking_mode", "on_request")
+    monkeypatch.setattr(tracking, "_last_catch_up", 0.0)
+    h = token(client)
+    assert client.get("/api/health").json()["realtime"] == "poll"
+    with SessionLocal() as db:  # pretend 60 s passed since the last update of P-1002
+        p = db.query(Plan).filter_by(code="P-1002").one()
+        before = p.progress_km
+        p.route = {**p.route, "tick_at": (datetime.now(timezone.utc) - timedelta(seconds=60)).isoformat()}
+        db.commit()
+    snap = client.get("/api/tracking/snapshot", headers=h).json()
+    after = next(x for x in snap["plans"] if x["code"] == "P-1002")["progress_km"]
+    assert after > before
+    with SessionLocal() as db:  # finish it long ago: the demo loop restarts it
+        p = db.query(Plan).filter_by(code="P-1002").one()
+        p.status = "completed"
+        p.route = {**p.route, "completed_at": (datetime.now(timezone.utc) - timedelta(seconds=120)).isoformat()}
+        db.commit()
+    monkeypatch.setattr(tracking, "_last_catch_up", 0.0)
+    client.get("/api/tracking/snapshot", headers=h)
+    with SessionLocal() as db:
+        p = db.query(Plan).filter_by(code="P-1002").one()
+        assert p.status == "active" and p.route.get("demo_loop")

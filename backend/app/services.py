@@ -47,6 +47,7 @@ def reroute_plan(db: Session, plan: Plan) -> None:
     if not wh:
         return
     route = plan.route or {}
+    keep = {k: route[k] for k in ("demo_loop", "tick_at") if k in route}
     done = list(route.get("completed", []))
     if plan.status == "active" and plan.progress_km > 0 and route.get("final"):
         for leg in route.get("legs", []):
@@ -64,11 +65,11 @@ def reroute_plan(db: Session, plan: Plan) -> None:
         new["completed"] = done
         new["done_km"] = round(route.get("done_km", 0) + plan.progress_km, 2)
         new["rerouted_at"] = datetime.now(timezone.utc).isoformat()
-        plan.route = new
+        plan.route = {**new, **keep}
         plan.progress_km = 0.0
     else:
         stops = load_stops(db, plan.org_id, plan.stop_ids)
-        plan.route = compute(db, plan.org_id, wh, stops, optimize=True)
+        plan.route = {**compute(db, plan.org_id, wh, stops, optimize=True), **keep}
     db.add(plan)
 
 

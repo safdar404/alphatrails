@@ -18,15 +18,27 @@ from .tracking import hub, run_tracker
 logging.basicConfig(level=logging.INFO)
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
+_ready = False
+
+
+def ensure_init():
+    """Create tables and load demo data once per process (also works on serverless hosts)."""
+    global _ready
+    if _ready:
+        return
     Base.metadata.create_all(engine)
     if settings.seed_demo:
         with SessionLocal() as db:
             if seed(db):
                 logging.getLogger("terrafleet").info("Demo data loaded")
+    _ready = True
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    ensure_init()
     stop = asyncio.Event()
-    task = asyncio.create_task(run_tracker(stop)) if settings.tracking_interval_s > 0 else None
+    task = asyncio.create_task(run_tracker(stop)) if settings.tracking_mode == "background" else None
     yield
     stop.set()
     if task:
@@ -37,6 +49,15 @@ app = FastAPI(title="TerraFleet API", version="1.0.0", lifespan=lifespan,
               description="Logistics GIS platform: warehouses, drop points, fleet, hazards, routing and live tracking.")
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"], allow_headers=["*"],
                    allow_credentials=settings.cors_origins != ["*"])
+
+
+@app.middleware("http")
+async def init_on_first_request(request, call_next):
+    if not _ready:
+        await asyncio.to_thread(ensure_init)
+    return await call_next(request)
+
+
 app.include_router(router)
 
 

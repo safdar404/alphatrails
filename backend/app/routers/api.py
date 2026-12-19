@@ -12,6 +12,7 @@ from ..config import settings
 from ..db import get_db
 from ..models import Closure, DropPoint, Hazard, Inquiry, Organization, Plan, User, Vehicle, Warehouse
 from ..routing import point_at_km
+from ..tracking import catch_up, snapshot
 from ..services import alerts, compute, load_stops, plan_eta, reroute_open_plans, reroute_plan
 from .crud import make_crud
 
@@ -132,6 +133,8 @@ def _wh(db, user, wid) -> Warehouse:
 
 @router.get("/plans", response_model=list[S.PlanOut], tags=["plans"])
 def list_plans(status: str = "", db: Session = Depends(get_db), user: User = Depends(current_user)):
+    catch_up()
+    db.expire_all()
     q = select(Plan).where(Plan.org_id == user.org_id)
     if status:
         q = q.where(Plan.status == status)
@@ -239,6 +242,8 @@ def delete_plan(pid: int, db: Session = Depends(get_db), user: User = Depends(re
 # ---------------- dashboard ----------------
 @router.get("/stats", tags=["dashboard"])
 def stats(db: Session = Depends(get_db), user: User = Depends(current_user)):
+    catch_up()
+    db.expire_all()
     org = user.org_id
 
     def count(model, *where):
@@ -262,7 +267,13 @@ def stats(db: Session = Depends(get_db), user: User = Depends(current_user)):
 
 @router.get("/health", tags=["dashboard"])
 def health():
-    return {"status": "ok"}
+    return {"status": "ok", "realtime": "websocket" if settings.tracking_mode == "background" else "poll"}
+
+
+@router.get("/tracking/snapshot", tags=["dashboard"])
+def tracking_snapshot(user: User = Depends(current_user)):
+    catch_up()
+    return snapshot(user.org_id).get(user.org_id) or {"type": "tick", "vehicles": [], "plans": []}
 
 
 # ---------------- public website ----------------
@@ -288,6 +299,8 @@ def _public_org(db: Session) -> Organization:
 
 @router.get("/public/network", tags=["public"])
 def public_network(db: Session = Depends(get_db)):
+    catch_up()
+    db.expire_all()
     org = _public_org(db)
 
     def count(model, *where):
@@ -302,6 +315,8 @@ def public_network(db: Session = Depends(get_db)):
 @router.get("/public/track/{code}", tags=["public"])
 def public_track(code: str, request: Request, db: Session = Depends(get_db)):
     _rate_limit(request, limit=30)
+    catch_up()
+    db.expire_all()
     org = _public_org(db)
     p = db.scalars(select(Plan).where(Plan.org_id == org.id, func.upper(Plan.code) == code.strip().upper())).first()
     if not p:

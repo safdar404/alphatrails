@@ -52,6 +52,7 @@ def seed(db: Session) -> bool:
                     stop_ids=route["order"], route=route, status=p["status"])
         if p["status"] == "active":
             plan.started_at = datetime.now(timezone.utc)
+            plan.route = {**route, "demo_loop": True, "tick_at": plan.started_at.isoformat()}
             plan.progress_km = round(route["metrics"]["final_km"] * 0.18, 2)  # already on the road
             v.status = "en_route"
         db.add(plan)

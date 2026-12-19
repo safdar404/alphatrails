@@ -23,7 +23,15 @@ class Settings:
         self.avg_speed_kmh = float(os.getenv("AVG_SPEED_KMH", "65"))
         self.tracking_interval_s = float(os.getenv("TRACKING_INTERVAL_S", "2"))
         self.sim_speedup = float(os.getenv("SIM_SPEEDUP", "120"))  # simulated seconds per real second
-        self.serve_frontend = os.getenv("SERVE_FRONTEND", "true").lower() == "true"
+        self.serverless = bool(os.getenv("VERCEL"))
+        self.serve_frontend = os.getenv("SERVE_FRONTEND", "false" if self.serverless else "true").lower() == "true"
+        # background: a task moves vehicles and pushes WebSocket updates (normal servers)
+        # on_request: positions catch up when the API is called; clients poll (serverless hosts)
+        # off: no simulation (use with a real GPS feed)
+        default_mode = "on_request" if self.serverless else ("background" if self.tracking_interval_s > 0 else "off")
+        self.tracking_mode = os.getenv("TRACKING_MODE", default_mode)
+        # restart finished demo runs so the demo fleet keeps moving
+        self.demo_loop = os.getenv("DEMO_LOOP", "true" if self.seed_demo else "false").lower() == "true"
 
 
 settings = Settings()

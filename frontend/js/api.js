@@ -65,6 +65,10 @@
   RemoteApi.prototype.updateInquiry = function (id, status) { return this._req('PATCH', '/inquiries/' + id, { status: status }); };
   RemoteApi.prototype.startTracking = function (cb) {
     var self = this; this.stopTracking(); this._stop = false;
+    if (this.realtime === 'poll') { // serverless hosts: no WebSocket, poll the snapshot
+      var poll = function () { if (self._stop) return; self._req('GET', '/tracking/snapshot').then(cb).catch(function () {}); };
+      poll(); this._poll = setInterval(poll, 4000); return;
+    }
     var url = (this.base || location.origin).replace(/^http/, 'ws') + '/ws/tracking?token=' + encodeURIComponent(this.token);
     (function connect() {
       if (self._stop) return;
@@ -75,13 +79,13 @@
     })();
   };
   RemoteApi.prototype.stopTracking = function () {
-    this._stop = true; clearTimeout(this._retry); clearInterval(this._ping);
+    this._stop = true; clearTimeout(this._retry); clearInterval(this._ping); clearInterval(this._poll);
     if (this._ws) { try { this._ws.close(); } catch (e) { /* closed */ } this._ws = null; }
   };
   TF.RemoteApi = RemoteApi;
 
   /* ---------------- Local (demo) ---------------- */
-  var KEY = 'tf-demo-v1';
+  var KEY = 'tf-demo-v2'; // v2 adds the demo loop flags
   function LocalApi() { this.mode = 'demo'; this.db = store(KEY) || this._seed(); this.user = null; var s = store('tf-demo-user'); if (s) this.user = this._find('users', s); }
   LocalApi.prototype._save = function () { store(KEY, this.db); };
   LocalApi.prototype._find = function (t, id) { return this.db[t].filter(function (x) { return x.id === id; })[0]; };
@@ -107,6 +111,7 @@
       var route = self._compute(w, stops, false);
       var plan = { id: i + 1, code: p.code, name: p.name, warehouse_id: w.id, vehicle_id: v.id, stop_ids: route.order, status: p.status, route: route,
         progress_km: p.status === 'active' ? +(route.metrics.final_km * 0.18).toFixed(2) : 0, notes: '' };
+      if (p.status === 'active') plan.route.demo_loop = true;
       if (p.status === 'active') { v.status = 'en_route'; var at = TF.geo.pointAtKm(route.final, plan.progress_km); v.lng = at.pos[0]; v.lat = at.pos[1]; v.heading = at.heading; }
       db.plans.push(plan);
     });
@@ -211,10 +216,11 @@
       var remaining = (r.order || p.stop_ids).filter(function (i) { return done.indexOf(i) < 0; });
       if (!remaining.length) return;
       var nr = this._compute(w, this._stops(remaining), false, { id: null, code: 'Vehicle', name: 'Current position', lng: at.pos[0], lat: at.pos[1] });
+      if (r.demo_loop) nr.demo_loop = true;
       nr.order = done.concat(nr.order); nr.completed = done; nr.done_km = +((r.done_km || 0) + p.progress_km).toFixed(2); nr.rerouted_at = new Date().toISOString();
       p.route = nr; p.progress_km = 0;
     } else {
-      p.route = self._compute(w, this._stops(p.stop_ids), true);
+      var loop = r.demo_loop; p.route = self._compute(w, this._stops(p.stop_ids), true); if (loop) p.route.demo_loop = true;
     }
   };
   LocalApi.prototype._rerouteOpen = function () {
@@ -377,9 +383,19 @@
         var inHaz = db.hazards.some(function (h) { return h.active && turf.booleanPointInPolygon(pt, turf.polygon(h.geometry.coordinates)); });
         var speed = 65 * (inHaz ? 0.55 : 0.9 + Math.random() * 0.2);
         p.progress_km += speed * 2 * 120 / 3600;
-        if (p.progress_km >= r.metrics.final_km) { p.progress_km = r.metrics.final_km; p.status = 'completed'; v.status = 'idle'; v.speed_kmh = 0; }
+        if (p.progress_km >= r.metrics.final_km) { p.progress_km = r.metrics.final_km; p.status = 'completed'; r.completed_at = Date.now(); v.status = 'idle'; v.speed_kmh = 0; }
         else { v.status = inHaz || r.metrics.extra_min > 30 ? 'delayed' : 'en_route'; v.speed_kmh = +speed.toFixed(1); }
         at = TF.geo.pointAtKm(r.final, p.progress_km); v.lng = at.pos[0]; v.lat = at.pos[1]; v.heading = +at.heading.toFixed(1);
+      });
+      // restart finished demo runs so the demo fleet keeps moving
+      db.plans.forEach(function (p) {
+        var r = p.route || {};
+        if (p.status !== 'completed' || !r.demo_loop || Date.now() - (r.completed_at || 0) < 20000) return;
+        if (db.plans.some(function (x) { return x.vehicle_id === p.vehicle_id && x.status === 'active'; })) return;
+        delete r.completed; delete r.done_km; p.status = 'planned'; p.progress_km = 0;
+        try { self._reroute(p); } catch (err) { return; }
+        p.route.demo_loop = true; p.status = 'active';
+        var v = self._find('vehicles', p.vehicle_id); if (v) { v.status = 'en_route'; v.lng = p.route.final[0][0]; v.lat = p.route.final[0][1]; }
       });
       self._save();
       cb({ type: 'tick', at: new Date().toISOString(),
@@ -399,7 +415,7 @@
     if (!url) return Promise.resolve(new LocalApi());
     var ctl = window.AbortController ? new AbortController() : null, timer = setTimeout(function () { if (ctl) ctl.abort(); }, base ? 12000 : 2500);
     return fetch(url + '/api/health', ctl ? { signal: ctl.signal } : {}).then(function (r) { clearTimeout(timer); if (!r.ok) throw 0; return r.json(); })
-      .then(function (j) { if (j.status !== 'ok') throw 0; return new RemoteApi(base); })
+      .then(function (j) { if (j.status !== 'ok') throw 0; var a = new RemoteApi(base); a.realtime = j.realtime || 'websocket'; return a; })
       .catch(function () { clearTimeout(timer); return new LocalApi(); });
   };
   TF.PERMS = PERMS;
