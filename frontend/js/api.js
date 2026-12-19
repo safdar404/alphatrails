@@ -491,15 +491,24 @@
   TF.LocalApi = LocalApi;
 
   // Pick the backend: saved setting, then TF_CONFIG.apiBase, then this page's own server, else demo mode.
-  TF.pickApi = function () {
+  // A hosted server can be waking up (cold start): try a few times before falling back to the in-browser snapshot.
+  TF.pickApi = function (opts) {
     var cfg = window.TF_CONFIG || {}, base = store('tf-api-base') || cfg.apiBase || '', forced = store('tf-api-mode');
     if (forced === 'demo') return Promise.resolve(new LocalApi());
     var url = (base || (/^https?:/.test(location.protocol) ? location.origin : '')).replace(/\/$/, '');
     if (!url) return Promise.resolve(new LocalApi());
-    var ctl = window.AbortController ? new AbortController() : null, timer = setTimeout(function () { if (ctl) ctl.abort(); }, base ? 12000 : 2500);
-    return fetch(url + '/api/health', ctl ? { signal: ctl.signal } : {}).then(function (r) { clearTimeout(timer); if (!r.ok) throw 0; return r.json(); })
-      .then(function (j) { if (j.status !== 'ok') throw 0; var a = new RemoteApi(base); a.realtime = j.realtime || 'websocket'; return a; })
-      .catch(function () { clearTimeout(timer); return new LocalApi(); });
+    var attempts = (opts && opts.attempts) || (base ? 3 : 1);
+    function tryOnce(n) {
+      var ctl = window.AbortController ? new AbortController() : null, timer = setTimeout(function () { if (ctl) ctl.abort(); }, base ? 12000 : 2500);
+      return fetch(url + '/api/health', ctl ? { signal: ctl.signal, cache: 'no-store' } : {}).then(function (r) { clearTimeout(timer); if (!r.ok) throw 0; return r.json(); })
+        .then(function (j) { if (j.status !== 'ok') throw 0; var a = new RemoteApi(base); a.realtime = j.realtime || 'websocket'; return a; })
+        .catch(function () {
+          clearTimeout(timer);
+          if (n + 1 < attempts) return new Promise(function (res) { setTimeout(res, 1500 * (n + 1)); }).then(function () { return tryOnce(n + 1); });
+          return new LocalApi();
+        });
+    }
+    return tryOnce(0);
   };
   TF.PERMS = PERMS;
 })();

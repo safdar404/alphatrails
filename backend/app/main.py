@@ -39,7 +39,10 @@ def ensure_init():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    ensure_init()
+    try:
+        ensure_init()
+    except Exception:  # a database hiccup at start-up must not kill the process: the first request retries
+        logging.getLogger("terrafleet").exception("start-up initialisation failed; retrying on first request")
     stop = asyncio.Event()
     task = asyncio.create_task(run_tracker(stop)) if settings.tracking_mode == "background" else None
     yield
@@ -57,7 +60,13 @@ app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_me
 @app.middleware("http")
 async def init_on_first_request(request, call_next):
     if not _ready:
-        await asyncio.to_thread(ensure_init)
+        try:
+            await asyncio.to_thread(ensure_init)
+        except Exception:
+            logging.getLogger("terrafleet").exception("database initialisation failed")
+            from fastapi.responses import JSONResponse
+            return JSONResponse({"detail": "The service is starting up. Please try again in a moment."}, status_code=503,
+                                headers={"Retry-After": "3", "Access-Control-Allow-Origin": "*"})
     t0 = time.perf_counter()
     response = await call_next(request)
     path = request.url.path

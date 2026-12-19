@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700;800&family=Inter:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="css/site.css?v=20261219q">
+<link rel="stylesheet" href="css/site.css?v=20261219r">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -68,7 +68,7 @@
     <div><b data-k="drop_points">&ndash;</b><span>Delivery points served</span></div>
     <div><b data-k="road_km">&ndash;</b><span>Road miles in progress</span></div>
   </div>
-  <p class="wrap note" id="statsNote">Figures from the live operations database.</p>
+  <p class="wrap note" id="statsNote">Live figures from the TerraFleet operations database.</p>
 </section>
 
 <section class="sec live-sec" id="live">
@@ -105,6 +105,11 @@
       </form>
       <p class="form-msg" id="trackMsg" role="status"></p>
     </div>
+    <div class="track-idle" id="trackIdle">
+      <div class="feed-head"><span class="live-dot" aria-hidden="true"></span><b>Shipments on the road now</b></div>
+      <p class="muted small">Pick one to see it live on the satellite map, with every stop and ETA.</p>
+      <ul class="ship-list" id="shipList"><li class="muted small">Loading shipments&hellip;</li></ul>
+    </div>
     <div class="track-result" id="trackResult" hidden>
       <div class="tr-head"><div><span class="muted">Tracking number</span><h3 id="trCode"></h3></div><span class="pill" id="trStatus"></span></div>
       <div class="bar"><i id="trBar"></i></div>
@@ -124,13 +129,17 @@
     <div>
       <h2>Hubs in every major US city</h2>
       <p class="sec-lead">From Seattle to Miami and Anchorage to Honolulu, our road hubs dispatch trucks on interstate and state highway routes. Every hub, truck and stop sits in one operations database.</p>
-      <ul class="hubs" id="hubList"></ul>
+      <div class="steps">
+        <a href="#quote"><b>1</b><h3>Book</h3><p>Request a quote online or through your account manager.</p><span>Get an estimate &rarr;</span></a>
+        <a href="#hubPanel" data-focus="hubFilter"><b>2</b><h3>Plan</h3><p>Stops are ordered for the shortest route from the nearest hub.</p><span>Find your hub &rarr;</span></a>
+        <a href="#track"><b>3</b><h3>Track</h3><p>Vehicles report positions live; ETAs update as they move.</p><span>Track a shipment &rarr;</span></a>
+        <a href="#live"><b>4</b><h3>Deliver</h3><p>Each stop is confirmed on the map as it is completed.</p><span>See live deliveries &rarr;</span></a>
+      </div>
     </div>
-    <div class="steps">
-      <div><b>1</b><h3>Book</h3><p>Request a quote online or through your account manager.</p></div>
-      <div><b>2</b><h3>Plan</h3><p>Stops are ordered for the shortest route from the nearest hub.</p></div>
-      <div><b>3</b><h3>Track</h3><p>Vehicles report positions live; ETAs update as they move.</p></div>
-      <div><b>4</b><h3>Deliver</h3><p>Each stop is confirmed on the map as it is completed.</p></div>
+    <div class="hub-panel" id="hubPanel">
+      <div class="hub-head"><b><span id="hubCount">0</span> hubs</b><input id="hubFilter" type="search" placeholder="Search city or hub code" aria-label="Search hubs"></div>
+      <ul class="hubs" id="hubList"></ul>
+      <p class="hub-foot">Click a hub to see it on the live map, or <b>Ship from here</b> to price a lane from it.</p>
     </div>
   </div>
 </section>
@@ -200,9 +209,9 @@
       <p>US road freight with live truck tracking on real highways and automatic detours around weather and closures.</p>
       <a class="btn orange small" href="#quote">Get a quote</a>
     </div>
-    <div><h4>Services</h4><a href="#services">Full truckload</a><a href="#services">Less than truckload</a><a href="#services">Expedited</a><a href="#services">Temperature controlled</a></div>
+    <div><h4>Services</h4><a href="#quote" data-svc="ftl">Full truckload</a><a href="#quote" data-svc="ltl">Less than truckload</a><a href="#quote" data-svc="expedited">Expedited</a><a href="#quote" data-svc="reefer">Temperature controlled</a></div>
     <div><h4>Customers</h4><a href="#live">Live fleet map</a><a href="#track">Track a shipment</a><a href="#quote">Instant estimate</a><a href="#contact">Contact sales</a><a href="app.html">Sign in</a></div>
-    <div><h4>Platform</h4><a href="app.html">Dispatch console</a><a href="#platform">Features</a><a href="#network">Network</a><a href="admin.html">Backend dashboard</a><a id="apiDocs" href="#" hidden>API documentation</a></div>
+    <div><h4>Platform</h4><a href="app.html">Dispatch console</a><a href="#platform">Features</a><a href="#network">Network</a><a href="admin.html">Operations dashboard</a><a id="apiDocs" href="#" hidden>API documentation</a></div>
   </div>
   <div class="wrap ftr-bottom">
     <span>&copy; <span id="year"></span> TerraFleet</span>
@@ -216,16 +225,16 @@
 
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/turf.min.js"></script>
-<script src="js/config.js?v=20261219l"></script>
-<script src="js/seed.js?v=20261219l"></script>
-<script src="js/geo.js?v=20261219l"></script>
-<script src="js/api.js?v=20261219l"></script>
-<script src="js/activity.js?v=20261219l"></script>
+<script src="js/config.js?v=20261219r"></script>
+<script src="js/seed.js?v=20261219r"></script>
+<script src="js/geo.js?v=20261219r"></script>
+<script src="js/api.js?v=20261219r"></script>
+<script src="js/activity.js?v=20261219r"></script>
 <script src="vendor/d3.min.js"></script>
 <script src="vendor/topojson-client.min.js"></script>
 <script src="vendor/land-110m.js"></script>
-<script src="js/globe.js?v=20261219q"></script>
-<script src="js/livefleet.js?v=20261219q"></script>
-<script src="js/site.js?v=20261219l"></script>
+<script src="js/globe.js?v=20261219r"></script>
+<script src="js/livefleet.js?v=20261219r"></script>
+<script src="js/site.js?v=20261219r"></script>
 </body>
 </html>

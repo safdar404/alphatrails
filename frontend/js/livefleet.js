@@ -168,6 +168,7 @@
       var f = $('#liveFeed'); if (f) f.innerHTML = TF.Activity.html(feed.events(), 40);
       var u = $('#feedUpdated'); if (u) u.textContent = 'Updated ' + new Date(d.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
       table();
+      if (opts.onData) opts.onData(d);
     }
 
     function table() {
@@ -200,5 +201,15 @@
     }
     poll(); setInterval(function () { if (!document.hidden) poll(); }, POLL_MS);
     setTimeout(function () { map.invalidateSize(); }, 200);
+    var pin = null;
+    return {
+      map: map,
+      focusPoint: function (lat, lng, label) {
+        if (pin) map.removeLayer(pin);
+        pin = L.circleMarker([lat, lng], { radius: 9, color: '#fff', weight: 2.5, fillColor: '#F26B1D', fillOpacity: 1 }).addTo(map)
+          .bindTooltip(esc(label), { permanent: true, direction: 'top', offset: [0, -10], className: 'lf-tip' });
+        setTimeout(function () { map.flyTo([lat, lng], 9, { duration: 1 }); }, 350);
+      }
+    };
   };
 })();
