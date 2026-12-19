@@ -223,7 +223,7 @@
           L.polylineDecorator(dl, { patterns: [{ offset: 20, repeat: 70, symbol: L.Symbol.arrowHead({ pixelSize: 10, polygon: true, pathOptions: { pane: 'routePane', color: C.green, fillOpacity: 1, weight: 0 } }) }] }).addTo(L_.routes);
           var mid = d.coords[Math.floor(d.coords.length / 2)], mins = Math.round(d.extra_km / ((r.metrics && r.metrics.speed_kmh) || 65) * 60);
           L.marker(ll(mid), { icon: L.divIcon({ className: 'mk', iconSize: [0, 0] }), interactive: false })
-            .bindTooltip('Diversion route (+' + d.extra_km + ' km / +' + mins + ' min)', { permanent: true, direction: 'top', offset: [0, -6], className: 'lbl green' }).addTo(L_.routes);
+            .bindTooltip((d.on_roads ? 'Road detour around ' + esc(d.around) : 'Diversion route') + ' (+' + (TF.fmtKm ? TF.fmtKm(d.extra_km) : d.extra_km + ' km') + ' / +' + mins + ' min)', { permanent: true, direction: 'top', offset: [0, -6], className: 'lbl green' }).addTo(L_.routes);
         });
       });
     },

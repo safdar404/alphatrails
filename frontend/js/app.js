@@ -8,6 +8,8 @@
   function fmtTime(iso) { try { return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } }
   function fmtMin(m) { m = Math.round(m || 0); var h = Math.floor(Math.abs(m) / 60), r = Math.abs(m) % 60; return (m < 0 ? '-' : '') + (h ? h + ' h ' : '') + r + ' min'; }
   function stLabel(s) { return ({ en_route: 'En route', idle: 'Idle', delayed: 'Delayed', maintenance: 'Maintenance', active: 'Active', planned: 'Planned', completed: 'Completed', cancelled: 'Cancelled' })[s] || s; }
+  function fmtKm(km) { km = +km || 0; return km.toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' km (' + Math.round(km * 0.621371).toLocaleString() + ' mi)'; }
+  TF.fmtKm = fmtKm;
   function debounce(fn, ms) { var t; return function () { var a = arguments, s = this; clearTimeout(t); t = setTimeout(function () { fn.apply(s, a); }, ms); }; }
 
   var api, S = { session: null, view: 'dashboard', warehouses: [], drops: [], vehicles: [], hazards: [], closures: [], plans: [], stats: null,
@@ -268,7 +270,7 @@
       }
       return '<div class="item' + (S.focusPlan === p.id ? ' sel' : '') + '" data-id="' + p.id + '"><div class="item-top"><span class="code">' + esc(p.code) + '</span><b>' + esc(p.name) + '</b><span class="st ' + esc(p.status) + '">' + esc(stLabel(p.status)) + '</span></div>' +
         '<p>' + esc(w ? w.code + ' ' + w.name : 'Warehouse removed') + ' \u00b7 ' + esc(v ? v.code + ' ' + v.name : 'No vehicle') + '</p>' +
-        '<p>' + (p.stop_ids || []).length + ' stops \u00b7 ' + (m.final_km || 0) + ' km \u00b7 ' + fmtMin(m.final_min) + (m.extra_km > 0 ? ' \u00b7 <span style="color:var(--green)">diverted +' + m.extra_km + ' km</span>' : '') + '</p>' +
+        '<p>' + (p.stop_ids || []).length + ' stops \u00b7 ' + fmtKm(m.final_km) + ' by road \u00b7 ' + fmtMin(m.final_min) + (m.extra_km > 0 ? ' \u00b7 <span style="color:var(--green)">diverted +' + m.extra_km + ' km</span>' : '') + '</p>' +
         (p.status === 'active' && t ? '<div class="progress" data-progress="' + p.id + '"><i style="width:' + Math.min(100, t.pct) + '%"></i></div><p data-plabel="' + p.id + '">' + esc(progressText(t)) + '</p>' : '') +
         '<div class="acts">' + acts + '</div></div>';
     }).join('') || '<div class="empty">' + (q ? 'No plans match \u201c' + esc(S.planQuery) + '\u201d.' : 'No delivery plans yet.') + '</div>';
@@ -383,13 +385,13 @@
       if (done.indexOf(l.to_id) >= 0 || (p && p.status === 'active' && l.end_km <= prog) || (p && p.status === 'completed')) { cls = 'done'; eta = 'Delivered'; }
       else if (p && p.status === 'active' && !nextSet) { cls = 'next'; nextSet = true; }
       if (!eta && p && p.status === 'active' && t) { var e = (t.etas || []).filter(function (x) { return x.stop_id === l.to_id; })[0]; eta = e ? fmtTime(e.eta) : ''; }
-      if (!eta) eta = l.km + ' km';
+      if (!eta) eta = fmtKm(l.km);
       var d = byId(S.drops, l.to_id);
       return '<div class="' + cls + '"><i></i>' + esc(l.to) + ' ' + esc(d ? d.name : '') + '<span>' + esc(eta) + '</span></div>';
     }).join('');
     box.innerHTML = '<h3><span>' + title + '</span><button class="x" aria-label="Close summary">&times;</button></h3>' +
-      '<div class="row"><span class="sw"></span>Planned (direct)<b>' + m.planned_km + ' km \u00b7 ' + fmtMin(m.planned_min) + '</b></div>' +
-      '<div class="row"><span class="sw div"></span>With diversions<b>' + m.final_km + ' km \u00b7 ' + fmtMin(m.final_min) + '</b></div>' +
+      '<div class="row"><span class="sw"></span>Planned road route<b>' + fmtKm(m.planned_km) + ' \u00b7 ' + fmtMin(m.planned_min) + '</b></div>' +
+      '<div class="row"><span class="sw div"></span>With road detours<b>' + fmtKm(m.final_km) + ' \u00b7 ' + fmtMin(m.final_min) + '</b></div>' +
       ((r.blocked || []).length ? '<div class="row"><span class="sw blk"></span>Blocked: ' + esc(r.blocked.map(function (b) { return b.by; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).join(', ')) + '</div>' : '') +
       ((r.caution || []).length ? '<div class="row"><span class="sw cau"></span>Caution: ' + esc(r.caution.map(function (b) { return b.hazard; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).join(', ')) + '</div>' : '') +
       (r.road_network ? '' : '<p class="muted" style="font-size:11.5px;margin:4px 0 0">Distances are straight-line legs. Connect OSRM on the server for road routing.</p>') +

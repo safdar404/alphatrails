@@ -1,7 +1,7 @@
 """Shared logic: planning a Plan's route, re-routing, stats and alerts."""
 from datetime import datetime, timezone
 
-from shapely.geometry import Point, shape
+from shapely.geometry import LineString, Point, shape
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -73,9 +73,26 @@ def reroute_plan(db: Session, plan: Plan) -> None:
     db.add(plan)
 
 
+def _touches_hazards(plan: Plan, areas: list) -> bool:
+    """True when a plan needs re-planning: its road crosses a hazard, or it carries detours/cautions that may be stale."""
+    r = plan.route or {}
+    if r.get("diversions") or r.get("blocked") or r.get("caution"):
+        return True
+    final = r.get("final") or []
+    if len(final) < 2:
+        return True
+    line = LineString(final)
+    return any(line.intersects(a) for a in areas)
+
+
 def reroute_open_plans(db: Session, org_id: int) -> None:
+    """Re-plan only the open plans that a hazard or closure can affect (keeps hazard edits fast)."""
+    hazards, closures = hazard_dicts(db, org_id)
+    areas = [shape(h["geometry"]) for h in hazards] + [circle(c["lng"], c["lat"], c["radius_km"]) for c in closures]
     plans = db.scalars(select(Plan).where(Plan.org_id == org_id, Plan.status.in_(["planned", "active"]))).all()
     for p in plans:
+        if not _touches_hazards(p, areas):
+            continue
         try:
             reroute_plan(db, p)
         except ValueError:

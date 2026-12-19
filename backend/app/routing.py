@@ -9,7 +9,8 @@ Rules:
 * Medium and low hazards do not block, but the parts of the route inside
   them are returned as CAUTION segments.
 * When OSRM_URL is configured, each leg follows the road network; a blocked
-  leg is re-requested through a via point on the detour. If OSRM fails, the
+  leg is detoured over real alternate roads (OSRM alternatives, then via points
+  on growing rings around the blocked area, keeping the shortest clear route). If OSRM fails, the
   planner falls back to geometric legs so planning never breaks.
 """
 from __future__ import annotations
@@ -186,30 +187,112 @@ _OSRM_CACHE: dict = {}
 _OSRM_DOWN_UNTIL = 0.0
 
 
-def osrm_leg(points: list) -> list | None:
-    """Road geometry for a leg from OSRM, cached per instance; falls back to None (straight line) on any failure."""
+def osrm_routes(points: list, alternatives: bool = False) -> list[list] | None:
+    """Road geometries from OSRM for a sequence of [lng, lat] points (first is the best route).
+
+    Cached per server instance. Returns None on failure so callers fall back to straight lines.
+    """
     global _OSRM_DOWN_UNTIL
     if not settings.osrm_url or time.monotonic() < _OSRM_DOWN_UNTIL:
         return None
     path = ";".join(f"{p[0]:.5f},{p[1]:.5f}" for p in points)
-    if path in _OSRM_CACHE:
-        return _OSRM_CACHE[path]
-    try:
-        r = httpx.get(f"{settings.osrm_url}/route/v1/driving/{path}",
-                      params={"overview": "full", "geometries": "geojson"}, timeout=6,
-                      headers={"User-Agent": "TerraFleet/1.0 (logistics demo)"})
-        r.raise_for_status()
-        data = r.json()
-        if data.get("code") == "Ok" and data.get("routes"):
-            coords = [[round(c[0], 5), round(c[1], 5)] for c in data["routes"][0]["geometry"]["coordinates"]]
-            if len(_OSRM_CACHE) > 500:
-                _OSRM_CACHE.clear()
-            _OSRM_CACHE[path] = coords
-            return coords
-    except (httpx.HTTPError, ValueError, KeyError):
-        _OSRM_DOWN_UNTIL = time.monotonic() + 30  # back off briefly, keep straight lines meanwhile
-        return None
+    key = path + ("|alt" if alternatives else "")
+    if key in _OSRM_CACHE:
+        return _OSRM_CACHE[key]
+    params = {"overview": "full", "geometries": "geojson"}
+    if alternatives:
+        params["alternatives"] = "3"
+    for attempt in range(2):
+        try:
+            r = httpx.get(f"{settings.osrm_url}/route/v1/driving/{path}", params=params, timeout=8,
+                          headers={"User-Agent": "TerraFleet/1.0 (logistics demo)"})
+            if r.status_code == 429 and attempt == 0:
+                time.sleep(1.0)
+                continue
+            r.raise_for_status()
+            data = r.json()
+            if data.get("code") == "Ok" and data.get("routes"):
+                out = []
+                for rt in data["routes"]:
+                    ln = LineString(rt["geometry"]["coordinates"])
+                    ln = ln.simplify(0.00004, preserve_topology=False) if len(ln.coords) > 50 else ln  # ~4 m, keeps the road shape
+                    out.append([[round(c[0], 5), round(c[1], 5)] for c in ln.coords])
+                if len(_OSRM_CACHE) > 800:
+                    _OSRM_CACHE.clear()
+                _OSRM_CACHE[key] = out
+                return out
+            return None
+        except (httpx.HTTPError, ValueError, KeyError):
+            if attempt == 0:
+                continue
+            _OSRM_DOWN_UNTIL = time.monotonic() + 30  # back off briefly, keep straight lines meanwhile
+            return None
     return None
+
+
+def osrm_leg(points: list) -> list | None:
+    routes = osrm_routes(points)
+    return routes[0] if routes else None
+
+
+def _deg_offset(lng: float, lat: float, km: float, bearing: float) -> list:
+    b = math.radians(bearing)
+    return [lng + km * math.sin(b) / (111.32 * max(0.1, math.cos(math.radians(lat)))), lat + km * math.cos(b) / 110.57]
+
+
+def road_detour(pa: list, pb: list, hit: list[dict], blocking: list[dict]) -> list | None:
+    """Find a real road route from pa to pb that stays out of every blocking area.
+
+    1. Ask OSRM for alternative routes and keep one that is clear.
+    2. Otherwise route through via points on growing rings around the blocked area
+       (both sides of the road, out to ~250 km) and keep the shortest clear road route.
+    """
+    if not settings.osrm_url:
+        return None
+    polys = [o["poly"] for o in blocking]
+
+    def clear(coords):
+        if not coords or len(coords) < 2:
+            return False
+        ln = LineString(coords)
+        return not any(ln.intersects(p) for p in polys)
+
+    alts = osrm_routes([pa, pb], alternatives=True) or []
+    good = [a for a in alts if clear(a)]
+    if good:
+        return min(good, key=path_km)
+
+    area = unary_union([o["poly"] for o in hit])
+    c = area.centroid
+    ring_pts = list(area.exterior.coords) if isinstance(area, Polygon) else [pt for g in area.geoms for pt in g.exterior.coords]
+    radius = max(haversine_km((c.x, c.y), pt) for pt in ring_pts)
+    from concurrent.futures import ThreadPoolExecutor
+    for mult in (1.8, 3.5, 7, 14, 28):
+        dist = max(radius * mult, radius + 6)
+        if dist > 260:
+            break
+        vias = [_deg_offset(c.x, c.y, dist, ang) for ang in range(0, 360, 30)]
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            results = list(ex.map(lambda v: osrm_leg([pa, v, pb]), vias))
+        good = [r for r in results if clear(r)]
+        if good:
+            best = min(good, key=path_km)
+            # skip detours that are absurd (more than 4x the direct distance plus 150 km)
+            if path_km(best) <= 4 * haversine_km(pa, pb) + 150:
+                return best
+    return None
+
+
+def diverted_part(base: list, road: list) -> list:
+    """The stretch of the detour road that leaves the original road."""
+    if len(base) < 2:
+        return road
+    corridor = LineString(base).buffer(0.004)
+    out = [i for i, pt in enumerate(road) if not corridor.contains(Point(pt))]
+    if not out:
+        return road
+    i0, i1 = max(0, out[0] - 1), min(len(road), out[-1] + 2)
+    return road[i0:i1]
 
 
 # ---------- main entry ----------
@@ -258,13 +341,15 @@ def plan_route(warehouse: dict, stops: list[dict], hazards: list, closures: list
         base = osrm_leg([pa, pb]) or [pa, pb]
         obstacles = [dict(o) for o in blocking]
         leg, blk, div = avoid(base, obstacles, warnings)
-        if div and settings.osrm_url:
-            vias = [d["coords"][len(d["coords"]) // 2] for d in div]
-            road = osrm_leg([pa] + vias + [pb])
+        if div and settings.osrm_url and len(base) > 2:
+            hit = [o for o in blocking if LineString(base).intersects(o["poly"])]
+            road = road_detour(pa, pb, hit or blocking, blocking) if hit else None
             if road:
-                road_line = LineString(road)
-                if not any(road_line.intersects(o["poly"]) for o in blocking):
-                    leg = road
+                part = diverted_part(base, road)
+                around = " + ".join(d["around"] for d in div)
+                div = [{"around": around, "kind": div[0]["kind"], "coords": part, "on_roads": True,
+                        "extra_km": round(max(0.0, path_km(road) - path_km(base)), 1)}]
+                leg = road
         leg_km = path_km(leg)
         planned += base if not planned else base[1:]
         final += leg if not final else leg[1:]
